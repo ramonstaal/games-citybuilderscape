@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Civitas: build a Roman city</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%238a2f22' d='M0 0h16v16H0z'/><path fill='%23e2ad4a' d='M2 6l6-4 6 4zM3 7h2v5H3zM7 7h2v5H7zM11 7h2v5h-2zM2 13h12v1H2z'/></svg>">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<style>
+:root{--red:#6d2219;--deep:#4a1510;--ink:#2a1712;--line:#c98f3a;--text:#f8ead0;--dim:#dcbf98;--good:#a9d77c;--bad:#ffa28c;--pick:#8f3323}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:#c3d3d1;color:var(--text);font:14px/1.4 Optima,Candara,"Gill Sans","Trebuchet MS",sans-serif;user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+button,select,input{font:inherit;color:inherit}button{background:var(--pick);border:1px solid #b26a3d;padding:6px 12px;cursor:pointer;border-radius:2px}button:hover:not(:disabled){background:#a84230}button:disabled{opacity:.45;cursor:default}button.on{background:var(--line);color:var(--ink);border-color:var(--line)}
+:focus-visible{outline:2px solid #ffe2a0;outline-offset:1px}select{background:var(--deep);border:1px solid #b26a3d;padding:5px;border-radius:2px;max-width:100%}input[type=range]{accent-color:var(--line);width:100%}
+.p{position:fixed;background:var(--red);border:1px solid var(--line);outline:4px solid var(--deep);box-shadow:0 6px 18px #2a171255}
+#top{top:4px;left:4px;right:4px;height:44px;display:flex;align-items:center;gap:4px;padding:0 6px}
+#top button{background:none;border-color:transparent;height:34px;padding:0 10px;white-space:nowrap}#top button:hover{background:var(--pick)}#top button.on{background:var(--line)}#top b{font-weight:600;font-variant-numeric:tabular-nums;margin-left:5px}#top i{flex:1}#top .bar{display:inline-block;width:64px;margin-left:6px;vertical-align:middle}
+#cats{left:4px;top:60px;width:92px;display:flex;flex-direction:column}#cats button{background:none;border:0;border-bottom:1px solid #8f4a34;padding:3px 2px 6px;font-size:12px;line-height:1.1;border-radius:0}#cats button:hover{background:var(--pick)}#cats button.on{background:var(--line)}#cats img{display:block;margin:0 auto;width:56px;height:42px;object-fit:contain}#cats button:last-child{border:0;padding:9px}
+#tray{left:108px;top:60px;width:316px;max-height:calc(100vh - 84px);overflow:auto;padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;align-content:start}
+#tray h2{grid-column:1/-1}#tray button{padding:4px 4px 6px;background:var(--deep);border-color:#8f4a34;font-size:12px;line-height:1.15;display:flex;flex-direction:column;align-items:center}#tray button:hover:not(:disabled){background:var(--pick)}#tray button.on{background:var(--line)}#tray img{width:84px;height:62px;object-fit:contain}#tray small{color:var(--dim);margin-top:auto;padding-top:2px}#tray .on small{color:var(--ink)}
+#info{right:4px;top:60px;width:300px;max-height:calc(100vh - 84px);overflow:auto;padding:12px 14px}
+h1,h2,h3{font-weight:600;line-height:1.15}h1{font-size:46px}h2{font-size:19px}h3{font-size:15px;margin:14px 0 5px;color:#f3c777}p{margin:5px 0}.dim{color:var(--dim)}.good{color:var(--good)}.bad{color:var(--bad)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:2px 0}.row>:last-child{text-align:right;font-variant-numeric:tabular-nums}.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.bar{height:7px;background:var(--deep);display:block}.bar u{display:block;height:100%;background:var(--line)}.bar .good{background:#8fbf5f}.bar .bad{background:#e0593f}
+#goals{left:108px;top:60px;max-width:300px;padding:8px 12px;pointer-events:none}body.tray #goals{left:436px}#goals .g{display:flex;gap:9px;align-items:center;padding:3px 0}#goals svg{flex:none}
+#log{position:fixed;left:108px;bottom:12px;width:min(420px,60vw);pointer-events:none;display:flex;flex-direction:column;gap:4px}body.tray #log{left:436px}#log div{background:#2a1712d9;padding:6px 10px;border-left:3px solid var(--line);cursor:pointer;pointer-events:auto}#log .bad{border-color:#e0593f;color:#ffd0c4}#log .good{border-color:#8fbf5f;color:#e0f3cd}
+#hint{position:fixed;transform:translate(16px,16px);background:#2a1712e6;padding:4px 9px;pointer-events:none;max-width:260px;z-index:5}
+#dlg{inset:60px 60px 24px 110px;margin:auto;max-width:940px;max-height:680px;display:flex;flex-direction:column}#dlg header{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap}#dlg header button{background:none;border-color:transparent}#dlg header button.on{background:var(--line)}#dlg header i{flex:1}#body{overflow:auto;padding:14px 18px;flex:1}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:6px 28px}
+.tech{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:6px}.tech button{text-align:left;background:var(--deep);border-color:#8f4a34;padding:7px 9px;line-height:1.25}.tech small{display:block;color:var(--dim)}.tech button:disabled{opacity:.72}.tech .done:disabled{opacity:1}.tech .done{background:#5b6b34;border-color:#8fbf5f;opacity:1}.tech .now{border-color:#ffe2a0;opacity:1}
+#map{width:100%;display:block;background:#c9ae74}#map .city{cursor:pointer}#map text{font-size:1.25px;fill:var(--ink);paint-order:stroke;stroke:#e5d2a2;stroke-width:.25px}
+#menu{position:fixed;inset:0;overflow:auto;display:grid;grid-template-columns:minmax(340px,480px) 1fr;pointer-events:none}#menu>div{pointer-events:auto;background:var(--red);border-right:1px solid var(--line);outline:6px solid var(--deep);padding:36px 34px;min-height:100%}#menu .m{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;background:none;border:0;border-bottom:1px solid #8f4a34;padding:8px 6px}#menu .m:hover:not(:disabled){background:var(--pick)}#menu .m small{color:var(--dim)}
+[hidden]{display:none!important}
+@media(max-width:760px){#top button span{display:none}#top{overflow-x:auto}#info{top:auto;bottom:4px;left:4px;width:auto;max-height:42vh}#tray{width:220px;grid-template-columns:repeat(2,1fr)}#goals{display:none}#dlg{inset:56px 8px 8px}#log{left:108px}#menu{grid-template-columns:1fr}h1{font-size:36px}}
+</style></head><body>
+<canvas id="c" aria-label="City view"></canvas>
+<div id="hud" hidden>
+<div class="p" id="top"></div><nav class="p" id="cats"></nav><section class="p" id="tray" hidden></section><section class="p" id="goals"></section><section class="p" id="info" hidden></section>
+<div id="log" aria-live="polite"></div><section class="p" id="dlg" hidden><header></header><div id="body"></div></section></div>
+<div id="hint" hidden></div><div id="menu"><div><h1>Civitas</h1><p>Loading…</p></div></div>
+<script type="module" src="main.js"></script></body></html>

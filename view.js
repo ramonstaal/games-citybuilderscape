@@ -1,0 +1,275 @@
+// Rendering only: reads S, never changes it. Every model is built from primitives.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { N, DEF, HOUSES, GOODS } from './data.js';
+import * as G from './sim.js';
+import * as K from './skin.js';
+
+const C = { plaster: '#e6d3b1', ochre: '#d3a55c', red: '#a8452f', tile: '#b85c3c', tile2: '#9d4a31', thatch: '#b89a5c', wood: '#7a573a', dark: '#46342a', stone: '#bdb4a2', marble: '#efe9dc', gold: '#d8a73a', green: '#5f7f3a', deep: '#3f5f34', water: '#4a98a0', soil: '#8a6a43', sand: '#d8c08c' };
+const { PI, sin, cos, max, min, hypot, floor, round } = Math;
+const SKIN = {}; // palette colour -> surface; 'colour|surface' overrides it
+for (const [l, ...cs] of [['roof', C.tile, C.tile2], ['thatch', C.thatch], ['plaster', C.plaster, C.ochre, C.red], ['marble', C.marble, '#dccfb4', '#efe9dc'], ['stone', C.stone], ['wood', C.wood, C.dark, '#94704c'], ['grass', C.green, C.deep, '#7f9a4a', '#93a052', '#8a9560'], ['sand', C.soil, C.sand]]) for (const c of cs) SKIN[c] = K.LAYER[l];
+const rough = (x, y, z) => { const v = sin(x * 91.7 + y * 47.3 + z * 73.1) * 43758.5; return v - floor(v); };
+
+// ---------- tiny modelling kit ----------
+class Kit {
+  g = [];
+  add(geo, x, y, z, c, ry = 0, leafy) {
+    const four = geo.parameters?.radialSegments === 4, [hex, surf] = c.split('|'); geo = geo.index ? geo.toNonIndexed() : geo; geo.deleteAttribute('uv'); if (four) geo.computeVertexNormals(); if (ry) geo.rotateY(ry);
+    K.project(geo, surf ? K.LAYER[surf] : SKIN[hex] ?? -1, (x + z) * .37); geo.computeBoundingBox(); const { min: lo, max: hi } = geo.boundingBox, tall = hi.y - lo.y, p = geo.attributes.position, n = p.count, col = new THREE.Color(hex), a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const t = (p.getY(i) - lo.y) / tall, k = leafy ? .55 + .6 * t : tall > .4 && y + lo.y < .35 ? .72 + .28 * min(1, t) : 1; a[i * 3] = col.r * k; a[i * 3 + 1] = col.g * k; a[i * 3 + 2] = col.b * k; } // shade towards the foot
+    geo.translate(x, y, z); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.g.push(geo); return this;
+  }
+  box(w, h, d, x, y, z, c, ry) { return this.add(new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, c, ry); }
+  cyl(r, h, x, y, z, c, r2 = r, n = 10) {
+    if (c !== C.marble || h < r * 7) return this.add(new THREE.CylinderGeometry(r2, r, h, n), x, y + h / 2, z, c);
+    const b = min(.09, h * .08), w = r * 2.7; // slender marble: a column with base, taper and capital
+    return this.box(w, b, w, x, y, z, c).add(new THREE.CylinderGeometry(r * .82, r, h - b * 2.6, 10, 1, true), x, y + h / 2 - b * .3, z, c).add(new THREE.CylinderGeometry(r * 1.3, r * .85, b * .8, 10, 1, true), x, y + h - b * 1.2, z, c).box(w, b * .8, w, x, y + h - b * .8, z, c);
+  }
+  ball(r, x, y, z, c) { return this.add(new THREE.IcosahedronGeometry(r, 1), x, y, z, c); }
+  roof(w, h, d, x, y, z, c = C.tile, turn) { // gable, ridge along x
+    const a = w / 2, b = d / 2, tiled = c === C.tile || c === C.tile2, ry = turn ? PI / 2 : 0, part = (v, c) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v.flat(), 3)); g.computeVertexNormals(); this.add(g, x, y, z, c, ry); };
+    part([[-a, 0, b], [a, 0, b], [a, h, 0], [-a, 0, b], [a, h, 0], [-a, h, 0], [a, 0, -b], [-a, 0, -b], [-a, h, 0], [a, 0, -b], [-a, h, 0], [a, h, 0]], c);
+    const e = tiled ? a - .06 : a; part([[e, 0, b], [e, 0, -b], [e, h, 0], [-e, 0, -b], [-e, 0, b], [-e, h, 0]], tiled ? turn ? C.marble : C.plaster : c);
+    if (tiled || c === C.thatch) { const q = tiled ? .05 : .09; this.add(new THREE.CylinderGeometry(q, q, w + .02, 6).rotateZ(PI / 2), x, y + h, z, c, ry); for (const s of [-1, 1]) this.add(new THREE.BoxGeometry(w, .05, .05).translate(0, 0, s * b), x, y, z, tiled ? C.tile2 : c, ry); }
+    return this;
+  }
+  pyr(w, h, x, y, z, c = C.tile) { return this.add(new THREE.ConeGeometry(w * .7071, h, 4, 1).rotateY(PI / 4), x, y + h / 2, z, c); }
+  cols(w, d, h, y, n, m, c = C.marble, r = .09) { for (let i = 0; i < n; i++) for (const s of [-1, 1]) this.cyl(r, h, -w / 2 + w * i / (n - 1), y, s * d / 2, c, r * .85, 7); for (let i = 1; i < m - 1; i++) for (const s of [-1, 1]) this.cyl(r, h, s * w / 2, y, -d / 2 + d * i / (m - 1), c, r * .85, 7); return this; }
+  windows(w, d, y, n, c = C.dark) { for (let i = 0; i < n; i++) { const t = -w / 2 + w * (i + .5) / n; for (const s of [-1, 1]) { this.box(.2, .3, .04, t, y, s * (d / 2 + .01), c).box(.28, .04, .1, t, y - .04, s * (d / 2 + .02), C.marble); this.box(.04, .3, .2, s * (w / 2 + .01), y, t * d / w, c).box(.1, .04, .28, s * (w / 2 + .02), y - .04, t * d / w, C.marble); } } return this; }
+  leaf(r, x, y, z, c, flat = .85) { // ragged clump of foliage
+    const g = new THREE.IcosahedronGeometry(r, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), d = p.getZ(i), k = .8 + .36 * rough(round(a / r * 50) + x * 9, round(b / r * 50), round(d / r * 50) + z * 9); p.setXYZ(i, a * k, b * k * flat, d * k); }
+    return this.add(g, x, y, z, c, 0, 1);
+  }
+  tree(x, z, h = 1, c = C.green) {
+    this.add(new THREE.CylinderGeometry(.03 * h, .06 * h, .55 * h, 6), x, .27 * h, z, C.wood);
+    for (const [a, y, d, r] of [[0, .82, .02, .27], [.6, .66, .2, .22], [2.7, .7, .2, .21], [4.7, .62, .19, .2]]) this.leaf(r * h, x + sin(a) * d * h, y * h, z + cos(a) * d * h, c); return this;
+  }
+  cypress(x, z, h = 1.2) {
+    const g = new THREE.CylinderGeometry(.015 * h, .1 * h, h, 9, 7), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const t = p.getY(i) / h + .5, a = Math.atan2(p.getX(i), p.getZ(i)), q = t > .99 ? .005 : .155 * h * sin(PI * min(1, t * .8 + .2) ** .8) * (.82 + .34 * rough(round(sin(a) * 9), round(t * 20), round(cos(a) * 9))); p.setX(i, sin(a) * q); p.setZ(i, cos(a) * q); }
+    g.computeVertexNormals(); return this.cyl(.04, .2, x, 0, z, C.wood).add(g, x, .1 + h / 2, z, C.deep, 0, 1);
+  }
+  ring(r1, r2, h, y, c, n = 28, sx = 1, sz = 1) { const s = new THREE.Shape(); s.absarc(0, 0, r1, 0, PI * 2); const o = new THREE.Path(); o.absarc(0, 0, r2, 0, PI * 2, true); s.holes.push(o); const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: n }); g.rotateX(-PI / 2); g.scale(sx, 1, sz); return this.add(g, 0, y, 0, c); }
+  done() { const g = mergeGeometries(this.g); g.computeBoundingSphere(); return g; }
+}
+const court = (k, s, h, wall, roof, th = 1) => { const o = (s - th) / 2; for (const q of [-1, 1]) k.box(s, h, th, 0, 0, q * o, wall).roof(s + .2, .4, th + .25, 0, h, q * o, roof).box(th, h, s - th * 2, q * o, 0, 0, wall).roof(s - th * 2 + .5, .36, th + .2, q * o, h, 0, roof, 1); return k; };
+function house(k, l) {
+  if (l === 1) return k.box(1.1, .55, .9, 0, 0, 0, C.wood).roof(1.35, .5, 1.2, 0, .55, 0, C.thatch).box(.25, .4, .05, 0, 0, .46, C.dark).box(.4, .2, .3, .65, 0, .5, C.soil);
+  if (l < 5) { const w = 1 + l * .13, r = l === 4 ? C.tile : C.thatch; k.box(w, .7, 1.1, 0, 0, 0, l > 2 ? C.plaster : C.ochre).roof(w + .25, .5, 1.4, 0, .7, 0, r).box(.26, .48, .05, 0, 0, .56, C.dark); if (l > 2) k.box(.5, .5, .5, -.6, 0, .5, C.ochre).box(.62, .06, .6, -.6, .5, .5, r); return k; }
+  if (l < 8) { const h = [.9, 1.05, 1.5][l - 5]; k.box(1.5, h, 1.15, 0, 0, -.2, C.plaster).box(1.52, .25, 1.17, 0, 0, -.2, C.red).roof(1.75, .5, 1.4, 0, h, -.2, C.tile).box(.3, .5, .05, 0, 0, .39, C.dark).box(.7, .55, .5, .4, 0, .6, C.ochre).box(.82, .07, .62, .4, .55, .6, C.tile2); if (l > 5) k.windows(1.5, 1.15, h - .4, 2).tree(-.65, .7, .7); return k; }
+  if (l < 11) { const f = l - 6, h = f * .62; k.box(2.6, h, 2.6, 0, 0, 0, l === 9 ? C.ochre : C.plaster).box(2.64, .5, 2.64, 0, 0, 0, C.red); for (let i = 1; i < f; i++) k.windows(2.6, 2.6, i * .62 + .15, 4).box(2.7, .05, 2.7, 0, i * .62, 0, C.stone); for (const x of [-.8, 0, .8]) k.box(.4, .42, .05, x, 0, 1.32, C.dark); return k.pyr(2.95, .75, 0, h, 0); }
+  if (l < 14) { court(k, 3.7, 1 + (l - 11) * .25, l === 12 ? C.ochre : C.marble, C.tile, 1.05).box(1.5, .08, 1.5, 0, 0, 0, C.stone).box(.9, .1, .9, 0, 0, 0, C.water).box(3.74, .3, 3.74, 0, 0, 0, C.red).box(.5, .8, .08, 0, 0, 1.88, C.dark); for (const x of [-.45, .45]) k.cyl(.08, .95, x, 0, 1.98, C.marble); if (l === 13) k.box(1.5, .6, 1.1, 0, 1.4, -1.3, C.plaster).roof(1.7, .4, 1.3, 0, 2, -1.3); return k; }
+  if (l === 14) { court(k, 3.9, 1.3, C.marble, C.tile, 1.1).cols(4.3, 4.3, 1, 0, 7, 7).box(4.6, .1, 4.6, 0, 0, 0, C.stone).box(1, .14, 1, 0, 0, 0, C.water).box(1.6, .8, 1.2, 0, 1.4, -1.4, C.ochre).roof(1.9, .45, 1.45, 0, 2.2, -1.4); for (const x of [-2.2, 2.2]) k.cypress(x, 2.2); return k; }
+  court(k.box(5.6, .3, 5.6, 0, 0, 0, C.stone), 4.7, 1.9, C.marble, C.tile, 1.2).cols(5.2, 5.2, 1.5, .3, 9, 9).box(2.4, 1.5, 1.7, 0, 1.9, -1.7, C.marble).roof(2.8, .6, 2, 0, 3.4, -1.7).box(1.5, .4, 1.5, 0, 0, 0, C.water).box(1.4, 2.3, .5, 0, .3, 2.45, C.red).roof(.6, .6, 1.8, 0, 2.6, 2.45, C.gold, 1); for (const x of [-2.5, 2.5]) k.cypress(x, 2.6, 1.6); return k;
+}
+const GC = { meat: '#a34a3c', bread: '#d2a65a', fruit: '#c9663a', dates: '#7d4a2c', goose: '#ddd8c8', wine: '#6f2d45', flour: '#e9e2cf', tunic: '#4f7d8c', toga: '#efe6d8', dress: '#b0567a', oil: '#8d8f3c', bed: '#8d6a45', recliner: '#a5562f', glass: '#6fb0a8', flowers: '#d26a86', sword: '#8b9198', javelin: '#9a7a4a', wood: '#7a573a', stone: '#b0a898', iron: '#8a5a44', marble: '#efe9dc', wheat: '#d9b44c', grapes: '#5d3a63', olives: '#6d7436', linen: '#cfd3b0', rfruit: '#cf7440', rdates: '#8a5a34', rgoose: '#e6e2d6' };
+function shop(k, c, tall) { k.box(2.5, 1.1, 1.8, 0, 0, -.3, C.plaster).box(2.54, .28, 1.84, 0, 0, -.3, C.red).roof(2.8, .6, 2.1, 0, 1.1, -.3).box(1.9, .7, .05, 0, .1, .62, C.dark); for (let i = 0; i < 5; i++) k.box(.42, .05, .7, -.84 + i * .42, .92, .95, i % 2 ? '#efe3c8' : c); for (const x of [-.95, .95]) k.cyl(.04, .92, x, 0, 1.25, C.wood); k.box(1.4, .35, .3, 0, 0, 1, C.wood); for (let i = 0; i < 4; i++) k.ball(.13, -.5 + i * .33, .42, 1, c); if (tall) k.box(.4, 1.2, .4, .8, 1, -.7, C.tile2).box(.24, .06, .24, .8, 2.2, -.7, C.dark); return k; }
+function hall(k, s, wall, o = {}) { const w = s - .5, h = o.h || 1.3; k.box(w, h, w * .8, 0, 0, -.1 * s, wall).box(w + .04, .3, w * .8 + .04, 0, 0, -.1 * s, C.red).roof(w + .3, .7, w * .8 + .3, 0, h, -.1 * s, o.roof || C.tile).windows(w, w * .8, .6, 0).box(.5, .8, .06, 0, 0, w * .4 - .1 * s + .02, C.dark); if (o.porch) { for (let i = 0; i < 4; i++) k.cyl(.08, .9, -w / 2 + .2 + i * (w - .4) / 3, 0, s / 2 - .25, C.marble); k.box(w, .1, .6, 0, .9, s / 2 - .42, C.tile2); } return k; }
+const pen = (k, s) => { for (const q of [-1, 1]) for (const y of [.18, .4]) k.box(s, .06, .06, 0, y, q * s / 2, C.wood).box(.06, .06, s, q * s / 2, y, 0, C.wood); return k; };
+const beast = (k, x, z, c, h = .3, l = .5) => {
+  const lump = (a, b, d, px, py) => k.add(new THREE.IcosahedronGeometry(1, 2).scale(a, b, d), px, py, z, c);
+  lump(l * .56, h * .4, h * .38, x, h * .95); lump(h * .2, h * .34, h * .2, x + l * .5, h * 1.2); lump(h * .32, h * .22, h * .2, x + l * .5 + h * .25, h * 1.45);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) k.cyl(h * .07, h * .8, x + a * l * .36, 0, z + b * h * .22, c, h * .1, 6); return k;
+};
+function temple(k, s, big) { const w = s - .5; k.box(w, .2, w, 0, 0, 0, C.stone).box(w - .3, .2, w - .3, 0, .2, 0, C.stone); const h = big ? 1.9 : 1.2; k.box(w - 1.2, h, w - 1.4, 0, .4, -.15, C.plaster).cols(w - .6, w - .6, h, .4, big ? 6 : 4, big ? 7 : 5, C.marble, big ? .13 : .09).box(w - .35, .22, w - .35, 0, .4 + h, 0, C.marble).roof(w - .2, big ? 1 : .7, w - .2, 0, .62 + h, 0, C.tile, 1); return k.box(.5, h * .8, .08, 0, .4, w / 2 - .75, big ? C.gold : C.dark); }
+function arena(k, s, tiers, c) { const r = s / 2 - .2; k.cyl(r * .55, .08, 0, 0, 0, C.sand, r * .55, 28); for (let i = 0; i < tiers + 2; i++) k.ring(r, r * (.58 + .42 * i / (tiers + 2)), .38, i * .38, i % 2 ? c : C.stone); const n = 16 + tiers * 4; for (let f = 0; f <= tiers; f++) for (let i = 0; i < n; i++) { const a = i / n * PI * 2; k.box(.28, .4, .08, sin(a) * r, .12 + f * .62, cos(a) * r, C.dark, a); } return k; }
+function circus(k, s) { const L = s - .4, W = s * .62; k.box(L, .1, W, 0, 0, 0, C.sand); for (const q of [-1, 1]) for (let i = 0; i < 3; i++) k.box(L, .35, .4, 0, i * .35, q * (W / 2 + .15 + i * .35), i % 2 ? C.marble : C.stone); for (let i = 0; i < 3; i++) k.box(.4, .35, W, -L / 2 - .05 + i * -.02, i * .35, 0, C.stone); k.box(L * .6, .25, .3, 0, 0, 0, C.red); for (const x of [-1, 0, 1]) k.box(.18, x ? .8 : 1.8, .18, x * L * .25, .2, 0, C.gold); return k; }
+const statue = (k, h) => { // robed figure with a spear
+  k.box(.5 * h, .34 * h, .5 * h, 0, 0, 0, C.stone).box(.56 * h, .05 * h, .56 * h, 0, .34 * h, 0, C.marble);
+  k.cyl(.15 * h, .4 * h, 0, .39 * h, 0, C.marble, .09 * h, 12).cyl(.09 * h, .24 * h, 0, .79 * h, 0, C.marble, .13 * h, 12).box(.32 * h, .06 * h, .13 * h, 0, 1.01 * h, 0, C.marble).cyl(.035 * h, .07 * h, 0, 1.06 * h, 0, C.marble).ball(.075 * h, 0, 1.18 * h, 0, C.marble);
+  return k.box(.06 * h, .32 * h, .07 * h, -.17 * h, .74 * h, 0, C.marble).box(.06 * h, .07 * h, .26 * h, .17 * h, .95 * h, .1 * h, C.marble).box(.025 * h, .95 * h, .025 * h, .17 * h, .39 * h, .22 * h, C.gold).box(.2 * h, .5 * h, .04 * h, -.04 * h, .5 * h, -.12 * h, C.marble, .15);
+};
+const obel = (k, h, w) => k.box(w * 2, .25, w * 2, 0, 0, 0, C.stone).add(new THREE.CylinderGeometry(w * .5, w, h, 4).rotateY(PI / 4), 0, .25 + h / 2, 0, '#c98f63').add(new THREE.ConeGeometry(w * .5, w, 4).rotateY(PI / 4), 0, .25 + h + w / 2, 0, C.gold);
+function garden(k, s, o = {}) { k.box(s - .1, .06, s - .1, 0, 0, 0, '#7f9a4a'); if (s < 2) return k.box(.7, .22, .7, 0, 0, 0, C.green).ball(.14, .1, .3, 0, '#d26a86').ball(.12, -.18, .28, .15, C.gold); k.box(s - .2, .08, .3, 0, 0, 0, C.sand).box(.3, .08, s - .2, 0, 0, 0, C.sand); for (const x of [-1, 1]) for (const z of [-1, 1]) { const q = s * .27; k.box(s * .3, .24, s * .3, x * q, 0, z * q, C.green).ball(.14, x * q, .32, z * q, x * z > 0 ? '#d26a86' : C.gold); if (s > 2) k.cypress(x * (s / 2 - .3), z * (s / 2 - .3)); } if (o.water) k.box(s * .55, .14, s * .55, 0, 0, 0, C.stone).box(s * .47, .16, s * .47, 0, 0, 0, C.water); return k; }
+function fountain(k, s) { const r = s / 2 - .2; return k.cyl(r, .3, 0, 0, 0, C.marble, r, 20).cyl(r * .88, .32, 0, 0, 0, C.water, r * .88, 20).cyl(.12, .9 * s / 2, 0, .2, 0, C.marble).cyl(.15, .12, 0, .2 + .9 * s / 2, 0, C.marble, r * .45, 14).ball(.13, 0, .45 + .9 * s / 2, 0, '#bfe3e2'); }
+function arch(k, s) { const w = s * .3; for (const q of [-1, 1]) k.box(w, s * .9, s * .4, q * (s / 2 - w / 2), 0, 0, C.marble); return k.box(s, s * .35, s * .45, 0, s * .9, 0, C.marble).box(s * .8, .1, s * .47, 0, s * 1.02, 0, C.gold); }
+const towerM = (k, h, c, top) => { k.box(1.3, h, 1.3, 0, 0, 0, c).box(1.6, .15, 1.6, 0, h, 0, C.wood); for (const x of [-.65, .65]) for (const z of [-.65, .65]) k.box(.1, .7, .1, x, h, z, C.wood); return k.pyr(1.9, .6, 0, h + .7, 0, top).box(.35, .6, .05, 0, 0, .66, C.dark); };
+function farm(k, id) {
+  const gc = GC[DEF[id].out] || C.green; k.box(3.8, .05, 3.8, 0, 0, 0, C.soil).box(1.3, .8, 1, -1.1, 0, -1.2, C.plaster).roof(1.5, .5, 1.25, -1.1, .8, -1.2);
+  if (id === 'goat' || id === 'geese') { pen(k, 3.6).box(3.4, .07, 3.4, 0, 0, 0, '#93a052').box(1.3, .8, 1, -1.1, 0, -1.2, C.plaster); for (const [x, z] of [[.4, .2], [1, -.8], [-.6, 1], [.9, 1.1], [-1.1, .3]]) id === 'goat' ? beast(k, x, z, x > .5 ? '#6f5a48' : '#e6dcc8') : k.ball(.15, x, .2, z, '#f1ede2').box(.05, .25, .05, x + .1, .25, z, '#f1ede2'); return k; }
+  const orchard = /olive|fruit|date/.test(id);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < (orchard ? 5 : 1); j++) { const z = -1.6 + i * .64, x0 = z < -.5 ? .9 : 0, w = z < -.5 ? 1.8 : 3.4;
+    if (!orchard) k.box(w, id === 'grape' ? .5 : .3, id === 'grape' ? .16 : .38, x0, .04, z, id === 'grape' ? '#6d7d3c|grass' : id === 'flax' ? '#8fa3b8|grass' : gc + '|thatch'); else if (!(i % 2) && (z > -.5 || j > 2)) { const x = -1.5 + j * .75; if (id === 'date') { k.cyl(.05, .9, x, 0, z, C.wood); for (let q = 0; q < 5; q++) k.box(.42, .04, .1, x + sin(q * 1.26) * .17, .9, z + cos(q * 1.26) * .17, C.deep, q * 1.26 - PI / 2); } else k.tree(x, z, .72, id === 'olive' ? '#8a9560' : C.green).ball(.1, x + .15, .6, z + .18, gc); } }
+  return k;
+}
+const crates = (k, c, s) => { for (const [x, z, h] of [[.9, 1, .4], [.4, 1.1, .3], [1, .45, .55]]) k.box(.4, h, .4, x * s / 3, 0, z * s / 3, c); return k; };
+function model(id, l) {
+  const k = new Kit(), d = DEF[id], s = d.s;
+  if (id === 'house') return house(k, l); if (id === 'shack') return house(k, 1); if (id === 'insula') return house(k, 8);
+  if (d.farm) return farm(k, id);
+  if (/^stat/.test(id)) return statue(k, [1, 1.25, 1.9][id[4] - 1]); if (d.kind === 'fountain') return fountain(k, s); if (/^gard/.test(id)) return garden(k, s); if (d.god) return temple(k, s, s > 4);
+  if (d.cat === 'com' && id !== 'barber' && id !== 'mill') return shop(k, GC[d.out] || C.red, d.hot || id === 'press');
+  switch (id) {
+    case 'town': return hall(k.box(4.8, .2, 4.8, 0, 0, 0, C.stone).box(4, 1.7, 2.4, 0, .2, -.8, C.marble).box(4.04, .35, 2.44, 0, .2, -.8, C.red), .5, C.red).roof(4.4, .9, 2.8, 0, 1.9, -.8).box(1, 3.2, 1, -1.4, .2, -.9, C.plaster).pyr(1.3, .7, -1.4, 3.4, -.9).cols(3.6, .01, 1.2, .2, 6, 2).box(4, .15, 1.1, 0, 1.4, .1, C.tile2).box(.5, .5, .5, 1.3, .2, 1.6, C.stone).cyl(.12, .8, 1.3, .7, 1.6, C.gold);
+    case 'road': return k.box(1, .08, 1, 0, 0, 0, '#a3957d|cobble');
+    case 'bridge': return k.box(1, .2, 1, 0, .3, 0, C.stone).box(1, .25, .1, 0, .5, .45, C.marble).box(1, .25, .1, 0, .5, -.45, C.marble).box(.3, .4, .9, 0, 0, 0, C.stone);
+    case 'aqueduct': return k.box(1, .3, .4, 0, 1.5, 0, C.ochre).box(1, .05, .2, 0, 1.8, 0, C.water).box(.28, 1.5, .36, -.4, 0, 0, C.stone).box(.28, 1.5, .36, .4, 0, 0, C.stone).box(1, .2, .36, 0, 1.3, 0, C.stone);
+    case 'cistern': return k.box(1.7, .9, 1.7, 0, 0, 0, C.stone).box(1.8, .12, 1.8, 0, .9, 0, C.marble).box(1.3, .14, 1.3, 0, .92, 0, C.water).box(.4, .5, .05, 0, 0, .86, C.red);
+    case 'well': return k.cyl(.32, .4, 0, 0, 0, C.stone).cyl(.24, .42, 0, 0, 0, C.water).box(.06, .9, .06, -.3, 0, 0, C.wood).box(.06, .9, .06, .3, 0, 0, C.wood).roof(.9, .3, .6, 0, .9, 0, C.tile);
+    case 'warehouse': return crates(hall(k, 4, C.ochre, { h: 1.2 }), C.wood, 4);
+    case 'granary': k.box(3.6, .12, 3.6, 0, 0, 0, C.stone); for (const x of [-.85, .85]) for (const z of [-.85, .85]) k.cyl(.7, 1.3, x, .1, z, C.plaster, .7, 14).cyl(.82, .6, x, 1.4, z, C.thatch, .05, 14); return k;
+    case 'wood': k.box(1.2, .7, 1, -.6, 0, -.6, C.wood).roof(1.4, .5, 1.25, -.6, .7, -.6, C.thatch); for (let i = 0; i < 6; i++) k.box(1.4, .2, .2, .4, (i / 3 | 0) * .2, .4 + i % 3 * .24, i % 2 ? '#94704c' : C.wood); return k;
+    case 'stone': case 'iron': case 'marble': k.box(1, .8, .9, -.8, 0, -.8, C.plaster).roof(1.2, .4, 1.1, -.8, .8, -.8); for (const [x, z, h] of [[.6, .6, .5], [.1, .9, .35], [.9, 0, .7], [-.6, .7, .3]]) k.box(.5, h, .5, x, 0, z, GC[id] + '|sand', x); return k.box(.08, 1.6, .08, .3, 0, -.6, C.wood).box(1.1, .08, .08, .6, 1.5, -.6, C.wood);
+    case 'boatyard': case 'shipyard': k.box(s - .3, .1, s - .3, 0, 0, 0, C.wood).box(1.1, .9, .9, -s / 4, .1, -s / 4, C.plaster).roof(1.3, .5, 1.15, -s / 4, 1, -s / 4); return k.box(s * .5, .35, .6, .2, .25, s * .2, '#94704c').box(.06, s * .4, .06, .2, .4, s * .2, C.wood);
+    case 'jetty': return k.box(1.9, .12, 1.2, 0, .1, 0, C.wood).box(.7, .6, .7, -.5, .2, 0, C.ochre).roof(.9, .3, .9, -.5, .8, 0, C.thatch).box(.9, .18, .32, .4, 0, .75, '#94704c');
+    case 'mill': return k.box(2.3, 1, 2, 0, 0, 0, C.plaster).roof(2.6, .6, 2.3, 0, 1, 0).cyl(.5, .3, .6, 0, 1.15, C.stone).cyl(.35, .3, .6, .3, 1.15, C.stone, .2);
+    case 'barber': return shop(k, '#5b8a9a');
+    case 'taverna': return shop(k, C.gold).box(1.2, 1, 1.2, -.5, 1.1, -.4, C.ochre).pyr(1.5, .5, -.5, 2.1, -.4);
+    case 'piazza': k.box(2.96, .07, 2.96, 0, 0, 0, '#d9c7a0|marble'); for (let i = 0; i < 9; i++) if (i % 2) k.box(.9, .08, .9, (i % 3 - 1) * .96, 0, ((i / 3 | 0) - 1) * .96, '#b9603f|marble'); return k.cyl(.45, .16, 0, 0, 0, C.marble);
+    case 'theatre': for (let i = 0; i < 5; i++) { const sh = new THREE.Shape(); sh.absarc(0, 0, 2.3, 0, PI); sh.absarc(0, 0, .9 + i * .28, PI, 0, true); const g = new THREE.ExtrudeGeometry(sh, { depth: .3, bevelEnabled: false, curveSegments: 18 }); g.rotateX(-PI / 2); k.add(g, 0, i * .3, .3, i % 2 ? C.marble : C.stone); } return k.box(4, 1.2, .6, 0, 0, 1.6, C.plaster).cols(3.6, .01, 1, .1, 7, 2).roof(4.2, .4, .9, 0, 1.2, 1.6);
+    case 'amphi': return arena(k, 5, 0, C.ochre); case 'amphi2': return arena(k, 7, 1, C.plaster); case 'coliseum': return arena(k, 8, 3, C.marble);
+    case 'circus': case 'maximus': return circus(k, s);
+    case 'horse': case 'charioteer': pen(k, 3.6).box(3.6, .05, 3.6, 0, 0, 0, C.sand).box(2.6, .9, 1, -.3, 0, -1.2, C.plaster).roof(2.9, .5, 1.3, -.3, .9, -1.2); return beast(beast(k, .5, .6, '#5f4030', .5, .8), -.8, .9, '#c9b08c', .5, .8);
+    case 'cleaner': return k.box(1.4, .7, 1, 0, 0, -.2, C.plaster).roof(1.6, .4, 1.2, 0, .7, -.2).cyl(.18, .3, .5, 0, .6, C.wood);
+    case 'bath': case 'spa': return k.box(3.6, 1, 3.6, 0, 0, 0, C.plaster).box(3.64, .3, 3.64, 0, 0, 0, C.red).box(3.7, .1, 3.7, 0, 1, 0, C.stone).add(new THREE.SphereGeometry(id === 'spa' ? 1.25 : 1, 16, 8, 0, PI * 2, 0, PI / 2), 0, 1.1, -.5, C.tile).box(2, .13, .8, 0, 1, 1.1, C.water).box(.6, .7, .06, 0, 0, 1.82, C.dark);
+    case 'library': case 'greatlib': { const w = s - .4; k.box(w, .25, w, 0, 0, 0, C.stone).box(w - .6, 1.7, w - 1, 0, .25, -.2, C.marble).roof(w - .3, .7, w - .6, 0, 1.95, -.2); for (let i = 0; i < 6; i++) k.cyl(.1, 1.5, -w / 2 + .4 + i * (w - .8) / 5, .25, w / 2 - .25, C.marble); return k.box(w - .3, .2, .7, 0, 1.75, w / 2 - .45, id === 'library' ? C.red : C.gold); }
+    case 'senate': return temple(k, 6, 1).box(5.7, .1, 5.7, 0, 0, 0, C.gold);
+    case 'market': k.box(3.7, .06, 3.7, 0, 0, 0, '#d9c7a0|marble'); for (const [x, z, c] of [[-1, -1, C.red], [1, -1, '#4f7d8c'], [-1, .9, C.gold], [1, .9, C.green]]) { for (const a of [-.5, .5]) for (const b of [-.4, .4]) k.box(.06, .9, .06, x + a, 0, z + b, C.wood); k.roof(1.3, .35, 1.1, x, .9, z, c).box(.8, .35, .5, x, 0, z, C.wood); } return k;
+    case 'dock': return crates(k.box(3.8, .2, 3.8, 0, 0, 0, C.stone).box(2, 1, 1.4, -.6, .2, -.9, C.ochre).roof(2.3, .5, 1.7, -.6, 1.2, -.9), C.wood, 5).box(.1, 1.8, .1, 1.2, .2, -.8, C.wood).box(1.2, .1, .1, 1.5, 1.9, -.8, C.wood);
+    case 'watch': return towerM(k, 1.9, C.stone, C.tile); case 'fire': return towerM(k, 1.3, C.red, C.gold);
+    case 'tower': k.box(1.8, 2, 1.8, 0, 0, 0, C.stone); for (const x of [-.75, 0, .75]) for (const z of [-.75, 0, .75]) if (x || z) k.box(.4, .3, .4, x, 2, z, C.stone); return k;
+    case 'wall': return k.box(1, 1.1, 1, 0, 0, 0, C.stone).box(.45, .25, 1, -.27, 1.1, 0, '#a89f8d|stone');
+    case 'gate': return k.box(.2, 1.5, 1, -.4, 0, 0, C.stone).box(.2, 1.5, 1, .4, 0, 0, C.stone).box(1, .35, 1, 0, 1.3, 0, C.wood);
+    case 'fort': court(k.box(5.6, .06, 5.6, 0, 0, 0, C.sand), 5.4, 1, C.stone, C.tile2, .6); for (const x of [-2.4, 2.4]) for (const z of [-2.4, 2.4]) k.box(1, 1.8, 1, x, 0, z, C.stone).pyr(1.2, .5, x, 1.8, z); return hall(k, 3, C.red);
+    case 'bush1': return k.leaf(.27, 0, .18, 0, C.green); case 'bush2': return k.leaf(.38, 0, .28, 0, C.green).leaf(.24, .25, .2, .2, C.deep);
+    case 'tree1': return k.tree(0, 0, 1); case 'tree2': return k.tree(0, 0, 1.6);
+    case 'water': return garden(k, 3, { water: 1 });
+    case 'col': return k.box(.6, .2, .6, 0, 0, 0, C.stone).cyl(.17, 1.4, 0, .2, 0, C.marble).box(.5, .15, .5, 0, 1.6, 0, C.marble);
+    case 'obel1': return obel(k, 1.5, .22); case 'obel2': return obel(k, 2.8, .4); case 'obelisk': return obel(k, 5, .65).box(2.7, .15, 2.7, 0, 0, 0, C.marble);
+    case 'arch': return arch(k, 1); case 'arch2': return arch(k, 2.8);
+    case 'lighthouse': return k.box(3.6, .5, 3.6, 0, 0, 0, C.stone).box(2, 2.4, 2, 0, .5, 0, C.marble).cyl(.8, 1.6, 0, 2.9, 0, C.plaster, .65, 8).cyl(.45, .6, 0, 4.5, 0, C.gold).pyr(1.2, .5, 0, 5.1, 0);
+    case 'pantheon': k.cyl(2.3, 1.9, 0, 0, -.6, C.plaster, 2.3, 28).add(new THREE.SphereGeometry(2.2, 24, 10, 0, PI * 2, .18, PI / 2 - .18), 0, 1.9, -.6, C.stone).box(3.6, .15, 1.6, 0, 0, 2, C.stone); for (let i = 0; i < 6; i++) k.cyl(.14, 1.6, -1.5 + i * .6, .15, 2.6, C.marble); return k.box(3.6, .2, 1.7, 0, 1.75, 2, C.marble).roof(1.8, .8, 3.7, 0, 1.95, 2, C.tile, 1);
+    case 'trajan': k.box(2, .9, 2, 0, 0, 0, C.marble); for (let i = 0; i < 9; i++) k.cyl(.45, .42, 0, .9 + i * .45, 0, i % 2 ? '#dccfb4' : C.marble, .45, 14); return k.box(1.1, .2, 1.1, 0, 4.95, 0, C.marble).cyl(.16, .8, 0, 5.15, 0, C.gold);
+  }
+  if (d.cat === 'ent' && DEF[id].out && DEF[id].w === 1 && id !== 'musician' && id !== 'chariot') { pen(k, 2.8).box(2.8, .05, 2.8, 0, 0, 0, C.sand).box(1.2, .9, .9, -.6, 0, -.8, C.stone).roof(1.4, .4, 1.1, -.6, .9, -.8); const [c, h, l2] = { crocodile: ['#5f7040', .25, 1.1], ostrich: ['#3e3634', .6, .4], lion: ['#c99a4e', .45, .8], leopard: ['#d8b765', .38, .75], giraffe: ['#d9a95a', .8, .6], elephant: ['#8d8a86', .95, 1.2] }[id]; beast(k, .3, .5, c, h, l2); if (id === 'giraffe') k.box(.14, .9, .14, .65, .8, .5, c); return k; }
+  if (/mus|act|murm|thra|reti/.test(id)) return hall(k, s, { musician: '#c98a5a', actors: C.ochre }[id] || C.plaster, { porch: 1 });
+  return hall(k, s, d.cat === 'sec' ? C.stone : C.plaster, { porch: d.cat === 'srv' });
+}
+const geos = {}; const geo = (id, l = 0) => geos[id + l] ||= (model(id, l) || new Kit().box(1, 1, 1, 0, 0, 0, C.red)).done();
+const rubble = s => geos['r' + s] ||= (() => { const k = new Kit(); for (let i = 0; i < s * s * 3; i++) k.box(.3, .15 + (i % 3) * .07, .22, sin(i * 9.1) * (s / 2 - .3), 0, sin(i * 5.3 + 1) * (s / 2 - .3), i % 3 ? C.stone : C.tile2, i); return k.done(); })();
+
+// ---------- scene ----------
+let R, scene, cam, sun, land, bg = new THREE.Group(), meshes = new Map(), inst = {}, seenVer = -1, game = null, time = 0, ring, ghost, line;
+const mat = K.surface(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 }));
+export const view = { x: 40, z: 42, yaw: .6, pitch: .85, d: 34 };
+export async function init(canvas) {
+  await K.load();
+  R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.setPixelRatio(min(devicePixelRatio, 2)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.04;
+  scene = new THREE.Scene(); scene.background = new THREE.Color('#c3d3d1'); scene.fog = new THREE.Fog('#c3d3d1', 60, 135); scene.environment = K.sky(R); scene.environmentIntensity = .55;
+  cam = new THREE.PerspectiveCamera(38, 1, 1, 260); scene.add(new THREE.HemisphereLight('#dbe8f0', '#9b7f55', .75), bg);
+  sun = new THREE.DirectionalLight('#ffe2b4', 3.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04; scene.add(sun, sun.target);
+  ring = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#8fd06a', transparent: true, opacity: .8, depthWrite: false })); ring.visible = false; scene.add(ring);
+  ghost = new THREE.Mesh(geo('well'), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: .75 })); ghost.visible = false; scene.add(ghost);
+  line = pool(new THREE.BoxGeometry(.94, .12, .94), new THREE.MeshBasicMaterial({ transparent: true, opacity: .65 }), 200);
+  const k = () => new Kit();
+  inst.body = pool(k().cyl(.125, .16, 0, .15, 0, '#fff', .09, 9).cyl(.092, .15, 0, .29, 0, '#fff', .07, 9).done(), mat, 2400, 1);
+  const folk = k(), flesh = '#c08a63'; for (const a of [-1, 1]) folk.box(.05, .18, .055, a * .05, 0, 0, flesh).box(.04, .2, .045, a * .115, .22, 0, flesh); folk.ball(.072, 0, .5, 0, flesh).add(new THREE.IcosahedronGeometry(.08, 1).scale(1, .8, 1), 0, .525, -.015, '#4a3224');
+  const fg = folk.done(), fp = fg.attributes.position, limb = new Float32Array(fp.count * 2); for (let i = 0; i < fp.count; i++) { const x = fp.getX(i), y = fp.getY(i), a = Math.sign(x); if (y < .19) limb.set([a, .2], i * 2); else if (Math.abs(x) > .09 && y < .43) limb.set([-a, .42], i * 2); } fg.setAttribute('limb', new THREE.BufferAttribute(limb, 2));
+  inst.head = pool(fg, K.walker(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })), 2400, 1); inst.load = pool(new THREE.BoxGeometry(.17, .14, .17).translate(0, .3, .17), new THREE.MeshStandardMaterial(), 1200);
+  inst.mark = pool(new THREE.ConeGeometry(.3, .6, 4).rotateX(PI), new THREE.MeshBasicMaterial(), 300); inst.fire = pool(new THREE.ConeGeometry(.35, 1.1, 6).translate(0, .5, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: .85 }), 300);
+  const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = cv.getContext('2d'), px = g.createImageData(64, 64), edge = v => { v = min(1, min(v, 63 - v) / 15); return v * v * (3 - 2 * v); }; for (let i = 0; i < 4096; i++) px.data[i * 4 + 3] = 255 * edge(i % 64) * edge(i >> 6); g.putImageData(px, 0, 0);
+  inst.foot = pool(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#2a2012', map: new THREE.CanvasTexture(cv), transparent: true, opacity: .5, depthWrite: false }), 4000); // soft shadow where a building meets the ground
+  addEventListener('resize', size); size();
+}
+function size() { R.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), W = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), COL = new THREE.Color();
+function pool(g, m, n, shadow) { const o = new THREE.InstancedMesh(g, m, n); o.count = 0; o.cap = n; o.frustumCulled = false; o.castShadow = !!shadow; o.setColorAt(0, COL.set('#fff')); scene.add(o); return o; }
+function put(o, x, y, z, ry, s, c, sy = s) { if (o.count >= o.cap) return; Q.setFromAxisAngle(Y, ry); o.setMatrixAt(o.count, M4.compose(V.set(x, y, z), Q, W.set(s, sy, s))); if (c) o.setColorAt(o.count, COL.set(c)); o.count++; }
+const flush = o => { o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true; };
+
+const PAD = 45, SPAN = N + PAD * 2, LEVEL = .2, bed = v => { v = max(0, min(1, (v - .4) / .5)); return .9 * v * v * (3 - 2 * v); };
+function buildLand() {
+  const S = G.S, cl = v => min(N - 1, max(0, v)), nz = G.noise(5), T = SPAN * SPAN, pal = ['#b89a58', '#7d9a45', '#dcc797', '#647f38', '#aca392', '#9a5f45', '#e8e1d2'].map(c => new THREE.Color(c)), a = new THREE.Color();
+  let wet = new Float32Array(T); const tint = new Float32Array(T * 3), bare = new Float32Array(T), cell = (x, y) => min(SPAN - 1, max(0, y)) * SPAN + min(SPAN - 1, max(0, x));
+  for (let i = 0; i < T; i++) { const j = cl(floor(i / SPAN) - PAD) * N + cl(i % SPAN - PAD), k = S.t[j], f = min(1, S.fert[j] * 1.35), w = k === 1 || k === 2; wet[i] = w ? 1 : 0; a.copy(pal[0]).lerp(pal[1], w ? 0 : f); if (w) a.lerp(pal[2], .8); else if (k > 2) a.lerp(pal[k], k === 3 ? .6 : .8); a.toArray(tint, i * 3); bare[i] = w || k > 3 ? 1 : k === 3 ? .1 : 1 - f; }
+  for (let q = 0; q < 2; q++) { const o = new Float32Array(T); for (let i = 0; i < T; i++) { const x = i % SPAN, y = floor(i / SPAN); let v = 0; for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) v += wet[cell(x + c, y + b)] * (2 - b * b) * (2 - c * c); o[i] = v / 16; } wet = o; }
+  const g = new THREE.PlaneGeometry(SPAN, SPAN, SPAN * 2, SPAN * 2).rotateX(-PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), sand = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) { // blend the tile values smoothly across a finer mesh
+    const gx = p.getX(i) + SPAN / 2, gy = p.getZ(i) + SPAN / 2, ux = gx - .5, uy = gy - .5, x0 = floor(ux), y0 = floor(uy), fx = ux - x0, fy = uy - y0; let w = 0, s = 0, c0 = 0, c1 = 0, c2 = 0;
+    for (const [dx, dy, k] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) { const j = cell(x0 + dx, y0 + dy); w += wet[j] * k; s += bare[j] * k; c0 += tint[j * 3] * k; c1 += tint[j * 3 + 1] * k; c2 += tint[j * 3 + 2] * k; }
+    const x = gx - PAD, y = gy - PAD, out = max(0, 1 - x, 1 - y, x - N + 1, y - N + 1), shore = min(1, max(0, (w - .12) / .28)), v = .9 + nz(x * .9, y * .9) * .2;
+    p.setXYZ(i, x - .5, out > 1 ? max(0, min(1, out / 14) * (nz(x / 11 + 50, y / 11 + 50) * 9 - 1.2)) * (1 - shore) - bed(w) : -bed(w), y - .5);
+    a.setRGB(c0, c1, c2).lerp(pal[2], shore * .8).multiplyScalar(v).toArray(col, i * 3); sand[i] = max(s, shore);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('bare', new THREE.BufferAttribute(sand, 1)); g.computeVertexNormals();
+  if (land) { scene.remove(land); land.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); land.wet.dispose(); } land = new THREE.Group(); const m = new THREE.Mesh(g, K.ground(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))); m.receiveShadow = true;
+  const tex = land.wet = new THREE.DataTexture(Uint8Array.from(wet, v => v * 255), SPAN, SPAN, THREE.RedFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-PI / 2), K.water(new THREE.MeshStandardMaterial({ roughness: .14, transparent: true, envMapIntensity: 1.6 }), tex, '.9 * smoothstep(.4, .9, wt)', [PAD + .5, SPAN], LEVEL)); sea.position.set(40, -LEVEL, 40); sea.receiveShadow = true; land.add(m, sea); scene.add(land);
+}
+const blades = () => { const v = [], c = []; for (let i = 0; i < 7; i++) { const a = i * 2.4, r = .05 + i * .02, x = sin(a) * r, z = cos(a) * r, h = .13 + (i % 3) * .05; v.push(x - cos(a) * .022, 0, z + sin(a) * .022, x + cos(a) * .022, 0, z - sin(a) * .022, x * 1.9, h, z * 1.9); c.push(.85, .85, .85, .85, .85, .85, 1.2, 1.2, 1.05); v.push(...v.slice(-6, -3), ...v.slice(-9, -6), ...v.slice(-3)); c.push(...c.slice(-9)); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); return g; };
+const turf = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.FrontSide });
+function layer(name, g, items, shadow = true, m = mat) { // rebuild one static instanced layer
+  let o = inst[name]; if (!o || o.cap < items.length) { if (o) { scene.remove(o); o.dispose(); } o = inst[name] = pool(g, m, max(64, items.length * 2), shadow); o.receiveShadow = true; } o.count = 0; for (const i of items) put(o, ...i); flush(o);
+}
+const GREEN = ['#ffffff', '#e4f0b8', '#f6e6b0', '#cfe6c8'];
+function rebuild() {
+  const S = G.S, roads = [], br = [], aq = [], tr = [], cy = [], rocks = [[], [], []], tufts = [], wat = i => S.t[i] === 1 || S.t[i] === 2, smooth = G.has('The Wheel') ? '#f3e6cc' : G.has('Engineering') ? '#f7ead6' : '#ffffff', hsh = i => (Math.imul(i + 7, 2654435761) >>> 0) / 4294967296;
+  for (let i = 0; i < N * N; i++) {
+    const x = i % N, y = floor(i / N), h = hsh(i);
+    if (S.road[i]) { const v = S.road[G.at(x, y - 1)] || S.road[G.at(x, y + 1)]; wat(i) ? br.push([x, 0, y, v ? PI / 2 : 0, 1]) : roads.push([x, 0, y, 0, 1, smooth]); }
+    if (S.aq[i]) { const hz = S.aq[G.at(x - 1, y)] || S.aq[G.at(x + 1, y)], v = S.aq[G.at(x, y - 1)] || S.aq[G.at(x, y + 1)]; if (hz || !v) aq.push([x, 0, y, 0, 1]); if (v) aq.push([x, .01, y, PI / 2, 1]); }
+    if (G.occ[i] || S.road[i]) continue;
+    if (S.t[i] === 3) (h < .3 ? cy : tr).push([x + h * .5 - .25, 0, y + hsh(i + 999) * .5 - .25, h * 6, .8 + h * .7, GREEN[i % 4]]);
+    else if (S.t[i] > 3 && h < .75) rocks[S.t[i] - 4].push([x, 0, y, h * 9, .6 + h * .7]);
+    else if (S.t[i] === 0 && h > .985) tr.push([x, 0, y, h * 50, .7 + (h - .985) * 30, GREEN[i % 4]]);
+    if (S.t[i] === 0 && S.fert[i] > .3) for (let q = 0; q < 2; q++) { const u = hsh(i * 3 + q + 5e4), v = hsh(i * 3 + q + 9e4); if (u * .9 + .2 < S.fert[i]) tufts.push([x + u - .5, 0, y + v - .5, v * 6, .6 + u * .6, u > .4 ? '#8aa04a' : '#a3a552']); }
+  }
+  layer('road', geo('road'), roads); layer('bridge', geo('bridge'), br); layer('aq', geo('aqueduct'), aq); layer('tree', geo('tree1'), tr); layer('tuft', geos.tuft ||= blades(), tufts, false, turf); layer('cyp', geos.cyp ||= new Kit().cypress(0, 0, 1.4).done(), cy);
+  ['stone', 'iron', 'marble'].forEach((k, i) => layer('rock' + i, geos['k' + k] ||= new Kit().box(.5, .4, .45, 0, 0, 0, GC[k] + '|sand', .4).box(.3, .25, .3, .3, 0, .25, GC[k] + '|sand', 1).done(), rocks[i]));
+}
+const topOf = b => b.over ? 1.75 : 0;
+function buildings() {
+  const S = G.S;
+  for (const b of Object.values(S.b)) {
+    const d = DEF[b.type], prog = d.wonder && b.got < 1e6 ? min(1, .06 + (b.got + b.prog / 2) / d.wonder / 2) : 1, key = [b.type, b.l, b.x, b.y, b.rot, b.top ? 1 : 0, b.s, prog.toFixed(2), b.dil ? 1 : 0].join(); let m = meshes.get(b.id);
+    if (m?.key === key) continue; if (m) bg.remove(m);
+    m = new THREE.Mesh(b.type === 'rubble' ? rubble(b.s) : geo(b.type, b.l || 0), b.dil ? dull : mat); m.key = key; m.bid = b.id; m.castShadow = m.receiveShadow = true; const [x, z] = G.mid(b); m.position.set(x, topOf(b), z); m.rotation.y = -(b.rot || 0) * PI / 2; m.scale.y = prog; if (b.type === 'aqueduct') m.visible = false; bg.add(m); meshes.set(b.id, m);
+  }
+  for (const [id, m] of meshes) if (!S.b[id]) { bg.remove(m); meshes.delete(id); }
+}
+const dull = K.surface(mat.clone()); dull.color.set('#9a8f80');
+const TUNIC = { cit: ['#efe4cc', '#d9b777', '#b9694a', '#87a0a0'], wife: ['#a8415a', '#6b7fa8', '#d08f3c'], child: ['#e8c45a', '#9db56a'], slave: ['#8c7358'] };
+export function frame(dt, sel) {
+  const S = G.S; K.tick(time += dt);
+  if (S && S !== game) { game = S; for (const m of meshes.values()) bg.remove(m); meshes.clear(); buildLand(); seenVer = -1; }
+  if (S) {
+    if (seenVer !== G.ver) { seenVer = G.ver; rebuild(); } buildings();
+    const { body, head, load, mark, fire, foot } = inst; for (const o of [body, head, load, mark, fire, foot]) o.count = 0;
+    const man = (x, y, z, r, s, c) => { put(body, x, y, z, r, s, c); put(head, x, y, z, r, s); };
+    for (const a of S.a) {
+      const b = S.b[a.at], busy = b && a.job === b.id && (DEF[b.type].farm || DEF[b.type].on || DEF[b.type].walk); if (b && !busy && !a.to) continue;
+      const s = a.k === 'child' ? .85 : 1.2; let x = a.x, z = a.y; if (busy && !a.to) { x += sin(time * .3 + a.i * 2) * 1.3; z += cos(time * .23 + a.i) * 1.2; } else { x += sin(a.i * 7) * .22; z += cos(a.i * 5) * .22; }
+      const yy = (S.road[G.at(round(a.x), round(a.y))] && [1, 2].includes(S.t[G.at(round(a.x), round(a.y))]) ? .5 : .05) + (a.to ? Math.abs(sin(time * 9 + a.i)) * .05 : 0);
+      man(x, yy, z, a.r || 0, s, a.k === 'cit' && !a.job ? '#a39b8d' : TUNIC[a.k][a.i % TUNIC[a.k].length]); if (a.carry) put(load, x, yy + .1, z, a.r || 0, 1.3, GC[a.carry.g] || C.wood);
+    }
+    const troop = (q, n, x, z, c, cs) => { const m = Math.ceil(n), w = q.form === 'turtle' ? 4 : 7; for (let i = 0; i < m; i++) { const px = x + (i % w - w / 2) * .33, pz = z + (floor(i / w) - 1) * .33; man(px, .05, pz, q.r || 0, 1.15, c); put(load, px, .1, pz, q.r || 0, 1.5, cs); } };
+    for (const b of Object.values(S.b)) {
+      if (b.type === 'fort' && !b.trip) for (const c of b.coh) if (c.n > 0) troop(c, c.n, c.x, c.y, '#a3271f', c.t === 'sword' ? '#c9a13a' : '#d8d2c4');
+      const [x, z] = G.mid(b), y = topOf(b) + 3 + sin(time * 4) * .15; if (!b.over && b.type !== 'rubble' && b.type !== 'aqueduct') put(foot, x, .05, z, 0, b.s + .75);
+      if (b.ready) put(mark, x, y, z, time, 1, '#6cc24a'); else if (b.crisis) put(mark, x, y, z, time, .8, '#d2362a'); else if (DEF[b.type].w && !(b.got >= 1e6) && !G.staffed(b)) put(mark, x, y, z, time, .6, '#e0b13c');
+      if (b.burn || b.mob) for (let i = 0; i < 6; i++) put(fire, x + sin(i * 2.4) * b.s * .35, topOf(b) + .6, z + cos(i * 2.4) * b.s * .35, time * 3 + i, 1, b.mob ? '#7a2a2a' : i % 2 ? '#f08a24' : '#f7c93e', 1 + sin(time * 11 + i * 2) * .4);
+    }
+    for (const e of S.foes) if (e.t === 'wolf') for (let i = 0; i < Math.ceil(e.n); i++) put(load, e.x + i * .5, .1, e.y + i * .3, e.r || 0, 3, '#5b544e'); else troop(e, e.n, e.x, e.y, { Egyptian: '#3a7f86', Carthaginian: '#6a4a8a', Germanic: '#4d6236' }[e.people] || '#444', '#5a4a3a');
+    if (sel?.links) for (const [b, c] of sel.links) if (b) { const [x, z] = G.mid(b); put(mark, x, topOf(b) + 3.4, z, 0, 1.2, c); }
+    for (const o of [body, head, load, mark, fire, foot]) flush(o);
+  }
+  if (!S) view.yaw += dt * .03;
+  const v = view; cam.position.set(v.x + sin(v.yaw) * cos(v.pitch) * v.d, sin(v.pitch) * v.d, v.z + cos(v.yaw) * cos(v.pitch) * v.d); cam.lookAt(v.x, 0, v.z); scene.fog.near = v.d + 30; scene.fog.far = v.d * 1.3 + 90;
+  const e = max(22, v.d * .85), sc = sun.shadow.camera; if (sc.right !== e) { sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 160; sc.updateProjectionMatrix(); }
+  sun.target.position.set(round(v.x), 0, round(v.z)); sun.position.set(round(v.x) - 38, 52, round(v.z) + 24); R.render(scene, cam);
+}
+// ---------- interaction helpers ----------
+const ray = new THREE.Raycaster(), ground = new THREE.Plane(Y, 0);
+const aim = (px, py) => ray.setFromCamera({ x: px / innerWidth * 2 - 1, y: 1 - py / innerHeight * 2 }, cam);
+export function tileAt(px, py) { aim(px, py); const p = ray.ray.intersectPlane(ground, new THREE.Vector3()); return p && [p.x, p.z]; }
+export function buildingAt(px, py) { aim(px, py); const h = ray.intersectObjects(bg.children, false)[0]; return h && G.S.b[h.object.bid]; }
+export function setGhost(o) { ghost.visible = !!o; if (!o) return; ghost.geometry = geo(o.id, o.l); ghost.position.set(o.x + (o.s - 1) / 2, o.up ? 1.75 : .03, o.y + (o.s - 1) / 2); ghost.rotation.y = -o.rot * PI / 2; ghost.material.color.set(o.ok ? '#a8f08a' : '#ff6a55'); }
+export function setLine(list) { line.count = 0; for (const [x, y, ok] of list) put(line, x, .12, y, 0, 1, ok ? '#7fd05c' : '#d8412f'); flush(line); }
+export function setRing(x, z, r, c = '#8fd06a') { ring.visible = r > 0; if (!r) return; if (ring.r !== r) { ring.r = r; ring.geometry.dispose(); ring.geometry = new THREE.RingGeometry(r - .14, r + .06, 96).rotateX(-PI / 2); } ring.material.color.set(c); ring.position.set(x, .14, z); }
+export function thumbs(ids) { // small portraits for the build menu
+  const c = document.createElement('canvas'), r = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(132, 104, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.2;
+  const s = new THREE.Scene(), l = new THREE.DirectionalLight('#ffe9c6', 3); l.position.set(-3, 6, 5); s.add(l, new THREE.HemisphereLight('#e2ecf2', '#a08a66', 2)); const k = new THREE.PerspectiveCamera(28, 132 / 104, .1, 100), m = new THREE.Mesh(geo('well'), mat); s.add(m); const out = {};
+  for (const id of ids) { m.geometry = geo(id); const b = m.geometry.boundingSphere, q = b.radius * 3.7; k.position.set(b.center.x + q * .5, b.center.y + q * .5, b.center.z + q * .71); k.lookAt(b.center); r.render(s, k); out[id] = c.toDataURL(); }
+  r.dispose(); r.forceContextLoss(); return out;
+}
