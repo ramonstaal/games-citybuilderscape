@@ -1,6 +1,7 @@
 // Headless check: a bot builds a city and the rules must carry it forward.
 import assert from 'node:assert';
 import * as G from './sim.js';
+import { tr } from './i18n.js';
 import { DEF, N, MISSIONS, HOUSES, NEEDS, TECH, GOODS, MONTH, CITIES } from './data.js';
 // data integrity
 for (const d of Object.values(DEF)) { for (const g of [...Object.keys(d.in || {}), d.out].filter(Boolean)) assert(GOODS[g], d.id + ' ' + g); if (d.tech) assert(TECH[d.tech], d.tech); }
@@ -11,7 +12,7 @@ assert.equal(Object.keys(NEEDS).length, 28);
 const near = (id, cx, cy, h) => { for (let r = 0; r < 42; r++) for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r) continue; if ((x % 7 === 0 || y % 7 === 0) && id !== 'road') { } const s = G.sizeOf(id, h); let ok = true; if (id !== 'road' && id !== 'aqueduct') { for (let k = 0; k < s; k++) if ((x + k) % 8 === 0 || (y + k) % 8 === 0) ok = false; } if (ok && !G.canPlace(id, x, y, h)) return G.place(id, x, y, 0, h) || [x, y]; } return null; };
 const months = n => { for (let i = 0; i < n * MONTH * 10; i++) G.tick(.1); };
 const stat = l => { const s = G.S, hs = {}; for (const b of G.blds()) if (b.type === 'house') hs[b.l] = (hs[b.l] || 0) + 1; console.log(l.padEnd(10), 'm', G.month(), 'pop', G.pop(), '$', Math.round(s.money), 'hap', Math.round(s.hap), 'stage', s.stage, 'civ', s.civ.total.toFixed(0), 'houses', JSON.stringify(hs), 'meat', G.total('meat') | 0, 'stone', G.total('stone') | 0); };
-for (const id in MISSIONS) { G.newGame(id, 1); const c = {}; for (const t of G.S.t) c[t] = (c[t] || 0) + 1; for (const [k, t] of [['stone', 4], ...(MISSIONS[id].map.iron ? [['iron', 5]] : []), ...(MISSIONS[id].map.marble ? [['marble', 6]] : []), ['wood', 3], ['river', 1]]) assert(c[t] > 15, id + ' lacks ' + k); assert(!G.canPlace('town', 38, 38), id + ' town: ' + G.canPlace('town', 38, 38)); }
+for (const id in MISSIONS) { G.newGame(id, 1); const c = {}; for (const t of G.S.t) c[t] = (c[t] || 0) + 1; for (const [k, t] of [['stone', 4], ...(MISSIONS[id].map.iron ? [['iron', 5]] : []), ...(MISSIONS[id].map.marble ? [['marble', 6]] : []), ['wood', 3], ['river', 1]]) assert(c[t] > 15, id + ' lacks ' + k); assert(!G.canPlace('town', 38, 38), id + ' town: ' + tr(G.canPlace('town', 38, 38))); }
 
 G.newGame(process.argv[2] || 'fields', 0); G.S.money = 60000;
 const B = (id, n = 1) => { for (let i = 0; i < n; i++) if (!near(id, 40, 40)) console.log('no room', id); };
@@ -31,8 +32,8 @@ B('grape'); B('winery'); B('blower'); B('spa'); B('date'); B('dater'); B('cabine
 grow(16); stat('domus');
 const mk = G.blds().find(b => b.type === 'market'); if (mk) mk.tr = { city: 'rome', g: 'wine', mode: 'sell', n: 10 };
 grow(24); stat('late'); console.log('sold', G.S.sold, 'tech', G.S.tech.length, 'visits', JSON.stringify(G.S.visit));
-const need = {}; for (const h of G.blds()) if (h.type === 'house' && h.own) for (const n of G.wants(h)) if (!(h.m[n] > 0)) { const s = G.supplier(h, n); const k = h.l + ':' + n + ' ' + (s.why || 'ok'); need[k] = (need[k] || 0) + 1; } console.log(need);
-console.log(G.mood().f, G.S.last); const why = {}; for (const b of G.blds()) if (b.why) why[b.type + ': ' + b.why] = 1; console.log(Object.keys(why)); console.log(G.S.log.slice(0, 6).map(l => l.text));
+const need = {}; for (const h of G.blds()) if (h.type === 'house' && h.own) for (const n of G.wants(h)) if (!(h.m[n] > 0)) { const s = G.supplier(h, n); const k = h.l + ':' + n + ' ' + (tr(s.why) || 'ok'); need[k] = (need[k] || 0) + 1; } console.log(need);
+console.log(G.mood().f, G.S.last); const why = {}; for (const b of G.blds()) if (b.why) why[b.type + ': ' + tr(b.why)] = 1; console.log(Object.keys(why)); console.log(G.S.log.slice(0, 6).map(l => tr(l.text)));
 const json = JSON.stringify(G.S); G.load(json); months(1); assert(Math.max(...G.blds().map(b => b.l || 0)) >= 8, 'nobody reached an insula'); console.log('ok, save size', json.length);
 // Second scenario: with goods supplied, one home must climb all 15 levels.
 G.newGame('fields', 0); G.S.money = 90000; G.place('town', 38, 38);
@@ -46,14 +47,14 @@ for (let i = 0; i < 90 && top() < 15; i++) {
   for (const b of G.blds()) if (DEF[b.type].store) for (const g in GOODS) if (GOODS[g].s === DEF[b.type].store) b.stock[g] = 30;
   grow(1); if (top() !== last) { last = top(); console.log('month', G.month(), HOUSES[last].n); }
 }
-const hi = G.blds().filter(b => b.l).sort((a, b) => b.l - a.l)[0]; if (hi.l < 15) console.log(hi, G.wants(hi).filter(n => !(hi.m[n] > 0)).map(n => n + ': ' + (G.supplier(hi, n).why || 'ok')));
+const hi = G.blds().filter(b => b.l).sort((a, b) => b.l - a.l)[0]; if (hi.l < 15) console.log(hi, G.wants(hi).filter(n => !(hi.m[n] > 0)).map(n => n + ': ' + (tr(G.supplier(hi, n).why) || 'ok')));
 assert.equal(top(), 15, 'no palace');
 // Third: war, shows, wonders
 G.newGame('cyrene', 2); G.S.money = 90000; G.S.tech.push('Fine Art', 'Architecture'); G.place('town', 38, 38);
 B('warehouse', 3); B('granary'); B('obelisk'); B('fort'); B('amphi'); B('murmillo'); B('thracian'); B('shack', 6); B('watch'); B('fire');
 for (let i = 0; i < 70; i++) { for (const b of G.blds()) { if (b.type === 'warehouse') { b.stock.sword = 20; b.stock.stone = 50; } if (b.type === 'granary') b.stock.meat = 100; } months(1);
   const f = G.blds().find(b => b.type === 'fort'), n = G.might(f); if (i === 40) G.march(f, { city: 'Egyptian outpost', lon: 26, lat: 30 }); if (G.S.foes[0]) for (const c of f.coh) G.order(c, G.S.foes[0].x, G.S.foes[0].y); }
-console.log('captured', G.S.cnt.capture, 'foes', G.S.foes.length, 'arena shows', G.S.freq.arena, 'obelisk', G.blds().find(b => b.type === 'obelisk')?.got); console.log(G.S.log.slice(0, 14).map(l => l.m + ' ' + l.text));
+console.log('captured', G.S.cnt.capture, 'foes', G.S.foes.length, 'arena shows', G.S.freq.arena, 'obelisk', G.blds().find(b => b.type === 'obelisk')?.got); console.log(G.S.log.slice(0, 14).map(l => l.m + ' ' + tr(l.text)));
 assert(G.S.cnt.capture === 1 && G.S.freq.arena > 0);
 console.log('all good');
 // Fourth: the opening missions are winnable on their own budget, on every difficulty.

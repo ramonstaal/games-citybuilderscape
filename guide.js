@@ -1,10 +1,10 @@
-// The guide for new players: what each step says, shows and waits for. main.js draws it.
-import { DEF } from './data.js';
+// The guide for new players: what each step says, shows and waits for. main.js translates and draws it.
+import { DEF, GOODS } from './data.js';
 import * as G from './sim.js';
 
 const have = id => G.blds().filter(b => b.type === (id === 'shack' ? 'house' : id)).length;
-const build = (id, n = 1, t = n > 1 ? `Build ${n} ${DEF[id].n.toLowerCase()}s` : `Build a ${DEF[id].n.toLowerCase()}`) => ({ t, id, n, v: () => have(id) });
-const store = (g, n, stage) => ({ t: `Store ${n} ${g}`, n, v: () => G.S.stage >= stage ? n : G.total(g) });
+const build = (id, n = 1, t = n > 1 ? G.msg('Build {n} {x|low}s', { n, x: DEF[id].n }) : G.msg('Build a {x|low}', { x: DEF[id].n })) => ({ t, id, n, v: () => have(id) });
+const store = (g, n, stage) => ({ t: G.msg('Store {n} {x|low}', { n, x: GOODS[g].n }), n, v: () => G.S.stage >= stage ? n : G.total(g) });
 export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 // scene: [camera distance, [model, x, z, quarter turns, house level], ...]; go: what the main button does (a building to pick, or a word main.js knows)

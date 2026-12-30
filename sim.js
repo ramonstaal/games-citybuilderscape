@@ -19,6 +19,8 @@ export const month = () => floor(S.time / MONTH);
 export const pop = () => S.a.length * 100;
 const far = (a, b) => { const p = mid(a), q = mid(b); return hypot(p[0] - q[0], p[1] - q[1]); };
 const water = t => t === 1 || t === 2;
+// Text for the player: English, with values kept apart, so saves hold no language. i18n.js turns it into words.
+export const msg = (key, vals) => vals ? [key, vals] : key;
 export const say = (text, kind = 'info', x, y) => { S.log.unshift({ m: month(), text, kind }); S.log.length = min(S.log.length, 40); onMsg(text, kind, x, y); };
 const led = (k, v) => { S.money += v; S.led[k] = (S.led[k] || 0) + v; };
 
@@ -138,7 +140,7 @@ const boost = b => { let p = 0; for (const [t, v] of BOOST[b.type] || []) if (ha
 export const radius = () => [24, 20, 16][S.diff];
 
 // ---------- building ----------
-export const locked = id => { const d = DEF[id]; return MISSIONS[S.mission].no?.includes(id) ? 'Not available here' : d.tech && !has(d.tech) ? 'Research ' + d.tech : d.wonder && blds().some(b => b.type === id) ? 'Already built' : !S.town && id !== 'town' ? 'Place the Town Center first' : S.town && id === 'town' ? 'Already built' : id === 'fort' && blds().filter(b => b.type === 'fort').length >= 3 ? 'Three forts at most' : ''; };
+export const locked = id => { const d = DEF[id]; return MISSIONS[S.mission].no?.includes(id) ? msg('Not available here') : d.tech && !has(d.tech) ? msg('Research {x}', { x: d.tech }) : d.wonder && blds().some(b => b.type === id) ? msg('Already built') : !S.town && id !== 'town' ? msg('Place the Town Center first') : S.town && id === 'town' ? msg('Already built') : id === 'fort' && blds().filter(b => b.type === 'fort').length >= 3 ? msg('Three forts at most') : ''; };
 export function cost(id) {
   const d = DEF[id]; if (d.free && has(d.free) || id === 'road' && has('Concrete') || (id === 'aqueduct' || id === 'cistern') && has('Mosaic Working')) return 0;
   return ceil(d.cost * (has('Surveying') ? .9 : 1) * (d.god && has('Terracotta') ? .5 : 1));
@@ -146,26 +148,26 @@ export function cost(id) {
 export const sizeOf = (id, h) => h ? HOUSES[h.l + (h.mv ? 0 : 1)].s : id === 'insula' ? 3 : DEF[id].s;
 export function canPlace(id, x, y, h) { // h = house being moved up; returns '' or the reason
   const d = DEF[id], s = sizeOf(id, h), lk = !h && locked(id); if (lk) return lk;
-  if (at(x, y) < 0 || at(x + s - 1, y + s - 1) < 0) return 'Outside the map';
-  if (S.money < (h ? 0 : cost(id))) return 'Not enough denarii';
-  if (d.mat && MISSIONS[S.mission].free && total(d.mat) < 1) return `Needs 1 ${d.mat} from a warehouse`;
+  if (at(x, y) < 0 || at(x + s - 1, y + s - 1) < 0) return msg('Outside the map');
+  if (S.money < (h ? 0 : cost(id))) return msg('Not enough denarii');
+  if (d.mat && MISSIONS[S.mission].free && total(d.mat) < 1) return msg('Needs 1 {x|low} from a warehouse', { x: GOODS[d.mat].n });
   const i0 = at(x, y);
-  if (id === 'aqueduct') return S.aq[i0] ? 'Already built' : occ[i0] && !DEF[S.b[occ[i0]].type].walk ? 'Blocked by a building' : S.t[i0] === 2 ? 'Cannot cross the sea' : '';
-  if (id === 'bridge') return !water(S.t[i0]) ? 'Bridges go on water' : S.road[i0] ? 'Already built' : '';
-  if (id === 'road') return water(S.t[i0]) ? 'Use a bridge on water' : S.road[i0] ? 'Already built' : occ[i0] && S.b[occ[i0]].type !== 'rubble' ? 'Blocked by a building' : '';
+  if (id === 'aqueduct') return S.aq[i0] ? msg('Already built') : occ[i0] && !DEF[S.b[occ[i0]].type].walk ? msg('Blocked by a building') : S.t[i0] === 2 ? msg('Cannot cross the sea') : '';
+  if (id === 'bridge') return !water(S.t[i0]) ? msg('Bridges go on water') : S.road[i0] ? msg('Already built') : '';
+  if (id === 'road') return water(S.t[i0]) ? msg('Use a bridge on water') : S.road[i0] ? msg('Already built') : occ[i0] && S.b[occ[i0]].type !== 'rubble' ? msg('Blocked by a building') : '';
   if (id === 'insula' || h && s === 3) { const o = S.b[occ[i0]]; if (o && DEF[o.type].cat === 'com' && o.x === x && o.y === y && o.s === 3 && !o.top) return ''; }
   let dep = 0, shore = 0, fresh = 0;
   for (let b = y - 1; b <= y + s; b++) for (let a = x - 1; a <= x + s; a++) {
     const i = at(a, b), inside = a >= x && b >= y && a < x + s && b < y + s; if (i < 0) continue;
     if (!inside) { if (water(S.t[i])) shore++; continue; }
-    if (water(S.t[i])) return 'Cannot build on water';
-    const o = S.b[occ[i]]; if (o && o.type !== 'rubble' && !(h && o === h)) return 'Blocked by a building';
-    if (S.road[i]) return 'Blocked by a road'; if (S.aq[i]) return 'Blocked by an aqueduct';
+    if (water(S.t[i])) return msg('Cannot build on water');
+    const o = S.b[occ[i]]; if (o && o.type !== 'rubble' && !(h && o === h)) return msg('Blocked by a building');
+    if (S.road[i]) return msg('Blocked by a road'); if (S.aq[i]) return msg('Blocked by an aqueduct');
     if (d.on && S.t[i] === T[d.on]) dep++;
   }
   if (d.on === 'forest') { dep = 0; for (let b = y - 4; b < y + s + 4; b++) for (let a = x - 4; a < x + s + 4; a++) { const i = at(a, b); if (i >= 0 && S.t[i] === 3) dep++; } }
-  if (d.on && dep < 5) return d.on === 'forest' ? 'Must be near a forest' : `Must sit on a ${d.on} deposit`;
-  if (d.shore && !shore) return 'Must touch water';
+  if (d.on && dep < 5) return d.on === 'forest' ? msg('Must be near a forest') : msg('Must sit on a {x|low} deposit', { x: GOODS[d.on].n });
+  if (d.shore && !shore) return msg('Must touch water');
   return '';
 }
 export function place(id, x, y, rot = 0, h) {
@@ -182,11 +184,11 @@ export function place(id, x, y, rot = 0, h) {
   if (house) Object.assign(b, { l: id === 'shack' ? 1 : 8, m: {}, cl: {}, own: 0, fam: 0, riot: 0, over }); if (over) shop.top = b.id;
   if (d.wonder) b.got = 0;
   if (id === 'fort') b.coh = [0, 1, 2].map(k => ({ t: k === 2 && !MISSIONS[S.mission].no?.includes('javelins') ? 'javelin' : 'sword', n: 0, x: x + k * 2, y: y + s, form: 'line' }));
-  if (id === 'granary' && !S.gift) { S.gift = 1; b.stock.bread = 40; say('Rome has filled your first granary with 40 bread. Produce food before it runs out.'); } // (tuned)
+  if (id === 'granary' && !S.gift) { S.gift = 1; b.stock.bread = 40; say(msg('Rome has filled your first granary with 40 bread. Produce food before it runs out.')); } // (tuned)
   if (d.trade) b.tr = { city: '', g: '', mode: 'sell', n: 20 };
   if (id === 'amphi' || id === 'amphi2' || id === 'coliseum') b.show = 0;
   S.b[b.id] = b; touch();
-  if (id === 'town') { S.town = b.id; for (let k = 0; k < 6; k++) newCit(); say('Rome sends its first settlers. Open workplaces to give them jobs.'); }
+  if (id === 'town') { S.town = b.id; for (let k = 0; k < 6; k++) newCit(); say(msg('Rome sends its first settlers. Open workplaces to give them jobs.')); }
   return '';
 }
 export function removeAt(x, y) {
@@ -204,7 +206,7 @@ export function destroy(b, rubble) {
   for (const a of S.a) { if (a.to === b.id || a.at === b.id) { a.to = 0; a.at = 0; a.carry = null; a.nx = null; } }
   delete S.b[b.id];
   if (rubble && !b.over) { const id = S.nid++; S.b[id] = { id, type: 'rubble', x: b.x, y: b.y, s: b.s, hp: 1, stock: {}, was: b.type === 'house' ? HOUSES[b.l].n : DEF[b.type].n }; }
-  if (b.type === 'town') { S.lost = 1; say('The Town Center has fallen. The city is lost.', 'bad'); }
+  if (b.type === 'town') { S.lost = 1; say(msg('The Town Center has fallen. The city is lost.'), 'bad'); }
   touch();
 }
 
@@ -216,7 +218,7 @@ function evict(h) { const o = byId(h.own); if (o) { o.home = 0; if (o.at === h.i
 function removeCit(a) { const h = S.b[a.home]; if (h) { evict(h); if (h.l < 8) h.l = 1; } S.a = S.a.filter(o => o !== a); }
 export const workers = b => S.a.filter(a => a.job === b.id);
 export function setJob(a, b) {
-  const w = workers(b); if (!DEF[b.type].w) return 'Nobody works there';
+  const w = workers(b); if (!DEF[b.type].w) return msg('Nobody works there');
   if (w.length >= DEF[b.type].w) { const o = w.find(o => !o.home) || w[0]; o.job = 0; o.to = 0; o.at = 0; }
   a.job = b.id; a.to = 0; a.carry = null; a.nx = null; return '';
 }
@@ -242,7 +244,7 @@ function arrive(a, b) {
 function doneVisit(a) {
   const h = S.b[a.home], b = S.b[a.at], n = a.vis; a.vis = null; if (!h || !b) return;
   delete h.cl[n]; h.m[n] = n === 'ent' ? max(h.m.ent || 0, DEF[b.type].val) : 100; S.visit[n] = (S.visit[n] || 0) + 1;
-  if (n === 'temple' && h.wed == null) { h.wed = 0; h.fam++; S.cnt.wed++; person('wife', pick(WNAMES) + ' ' + a.name.split(' ')[1], a.x, a.y, h.id); say(`${a.name} has married.`); }
+  if (n === 'temple' && h.wed == null) { h.wed = 0; h.fam++; S.cnt.wed++; person('wife', pick(WNAMES) + ' ' + a.name.split(' ')[1], a.x, a.y, h.id); say(msg('{name} has married.', { name: a.name })); }
   if (n === 'slave1' || n === 'slave2') { h.fam++; person('slave', pick(NAMES), a.x, a.y, h.id); }
 }
 export const reach = h => 15 + max(0, h.l - 7) * 1.5;
@@ -250,18 +252,18 @@ export const wants = h => HOUSES.slice(1, h.l + 1).flatMap(o => o.needs);
 export const staffed = b => !DEF[b.type].w || b.got >= 1e6 || S.a.some(a => a.job === b.id);
 export function supplier(h, n) { // {b, g} or {why}
   const nd = NEEDS[n], g = nd.g; let best = null, bd = 1e9, near = 0, why = '';
-  if (n === 'piped') return { why: 'Needs a cistern in range' };
+  if (n === 'piped') return { why: msg('Needs a cistern in range') };
   for (const b of blds()) {
     const d = DEF[b.type]; if (g ? !(d.out === g || d.store && d.store === GOODS[g].s) : d.need !== n && d.need2 !== n) continue;
     if (far(h, b) > reach(h) + b.s / 2) continue; if (!d.store) near = 1;
-    if (g ? !((b.stock[g] || 0) >= 1) : 0) { why ||= 'Out of stock nearby'; continue; }
-    if (!g && !staffed(b)) { why = 'No staff at the nearest one'; continue; }
+    if (g ? !((b.stock[g] || 0) >= 1) : 0) { why ||= msg('Out of stock nearby'); continue; }
+    if (!g && !staffed(b)) { why = msg('No staff at the nearest one'); continue; }
     if (d.wonder && b.got < 1e6) continue;
-    if (d.venue && !(b.on > 0)) { why = 'No show running'; continue; }
-    if (d.piped && !b.wet) { why = 'Building has no piped water'; continue; }
+    if (d.venue && !(b.on > 0)) { why = msg('No show running'); continue; }
+    if (d.piped && !b.wet) { why = msg('Building has no piped water'); continue; }
     const k = dist(h, b) - (n === 'ent' ? d.val * 3 : 0); if (k < bd && k < 1e8) { bd = k; best = b; }
   }
-  return best ? { b: best, g } : { why: near ? why || 'No path' : 'None in range' };
+  return best ? { b: best, g } : { why: near ? why || msg('No path') : msg('None in range') };
 }
 function errand(a) {
   const h = S.b[a.home]; if (!h) return false;
@@ -295,7 +297,7 @@ function labour(a, b) {
     if (b.got >= 1e6) return;
     if (b.got + (b.stock.stone || 0) < d.wonder) { if (b.stock.stone) { b.got += b.stock.stone; b.stock.stone = 0; } if (b.got < d.wonder) return fetch(a, b, 'stone', 5, 1); }
     if (b.stock.stone) { b.got += b.stock.stone; b.stock.stone = 0; }
-    b.prog += 1; if (b.prog >= d.wonder * 2) { b.got = 1e6; say(`${d.n} is complete.`, 'good'); }
+    b.prog += 1; if (b.prog >= d.wonder * 2) { b.got = 1e6; say(msg('{x} is complete.', { x: d.n }), 'good'); }
     return;
   }
   if (!d.out) return;
@@ -303,9 +305,9 @@ function labour(a, b) {
   if (GOODS[d.out].s !== '-' && have >= keep + 5 && !S.a.some(o => o !== a && o.job === b.id && o.carry?.g === d.out)) {
     let best = null, bd = 1e8; for (const s of storesFor(d.out)) if (roomIn(s, d.out) >= 5) { const k = dist(b, s); if (k < bd) { bd = k; best = s; } }
     if (best) { b.stock[d.out] -= 5; a.carry = { g: d.out, n: 5 }; return go(a, best, 'store'); }
-    b.why = `No ${GOODS[d.out].s === 'g' ? 'granary' : 'warehouse'} with room`;
+    b.why = GOODS[d.out].s === 'g' ? msg('No granary with room') : msg('No warehouse with room');
   }
-  if (have >= d.max) { a.t = 2; if (GOODS[d.out].s === '-') b.why = 'Full'; return; }
+  if (have >= d.max) { a.t = 2; if (GOODS[d.out].s === '-') b.why = msg('Full'); return; }
   for (const g in d.in) if ((b.stock[g] || 0) < d.in[g] - 1e-6) return fetch(a, b, g, d.in[g] < 1 ? 1 : max(5, d.in[g]));
   b.prog += boost(b);
   if (b.prog >= d.t) { b.prog -= d.t; for (const g in d.in) b.stock[g] = max(0, b.stock[g] - d.in[g]); put(b, d.out, d.q); }
@@ -313,7 +315,7 @@ function labour(a, b) {
 function fetch(a, b, g, n, anywhere) {
   let best = null, bd = 1e8;
   for (const s of blds()) { const d = DEF[s.type]; if (s === b || !(d.out === g || d.store) || (s.stock[g] || 0) < 1 || !anywhere && far(b, s) > radius()) continue; const k = dist(b, s); if (k < bd) { bd = k; best = s; } }
-  if (!best) { b.why = `Needs ${GOODS[g].n.toLowerCase()} within reach`; a.t = 2; return; }
+  if (!best) { b.why = msg('Needs {x|low} within reach', { x: GOODS[g].n }); a.t = 2; return; }
   go(a, best, 'pick', { g, n });
 }
 function tickAgent(a, dt) {
@@ -348,7 +350,7 @@ function tickHouse(h, mo) {
     if (!h.crisis) h.crisis = 6;
     else if ((h.crisis -= mo) <= 0) {
       h.crisis = 0; const base = h.l < 8 ? 1 : h.l < 11 ? 8 : h.l < 14 ? 11 : h.l;
-      if (h.l > base) { h.l--; say(`A ${HOUSES[h.l + 1].n.toLowerCase()} fell to ${HOUSES[h.l].n.toLowerCase()}: no ${NEEDS[lack[0]].n.toLowerCase()}.`, 'bad', ...mid(h)); } else if (!h.dil) { h.dil = 1; say(`A ${HOUSES[h.l].n.toLowerCase()} has become dilapidated.`, 'bad', ...mid(h)); }
+      if (h.l > base) { h.l--; say(msg('A {a|low} fell to {b|low}: no {x|low}.', { a: HOUSES[h.l + 1].n, b: HOUSES[h.l].n, x: NEEDS[lack[0]].n }), 'bad', ...mid(h)); } else if (!h.dil) { h.dil = 1; say(msg('A {a|low} has become dilapidated.', { a: HOUSES[h.l].n }), 'bad', ...mid(h)); }
     }
     return;
   }
@@ -356,7 +358,7 @@ function tickHouse(h, mo) {
   if (h.l < 15 && w.every(n => h.m[n] > 0)) {
     if (HOUSES[h.l + 1].s === h.s) { h.l++; return; }
     if (h.l === 7) { const v = blds().find(b => b.type === 'house' && b.l === 8 && !b.own); if (v) { moveInto(h, v); return; } }
-    if (!h.ready) { h.ready = 1; say(`A ${HOUSES[h.l].n.toLowerCase()} is ready to become a ${HOUSES[h.l + 1].n.toLowerCase()}. Click it to place the new home.`, 'good', ...mid(h)); }
+    if (!h.ready) { h.ready = 1; say(msg('A {a|low} is ready to become a {b|low}. Click it to place the new home.', { a: HOUSES[h.l].n, b: HOUSES[h.l + 1].n }), 'good', ...mid(h)); }
   }
 }
 function moveInto(h, v) {
@@ -411,36 +413,36 @@ function monthly() {
   const idle = cit.filter(a => !a.job).length;
   if (S.hap > 0) for (let k = 1 + floor(S.hap / 12); k-- && S.a.filter(a => a.k === 'cit' && !a.job).length < min(20, 6 + cit.length / 3);) newCit();
   else for (let k = ceil(-S.hap / 15); k--;) { const c = S.a.filter(a => a.k === 'cit'), v = c.find(a => !a.job) || c.find(a => !a.home) || c.sort((p, q) => S.b[p.home].l - S.b[q.home].l)[0]; if (v) removeCit(v); }
-  if (S.hungry && m % 6 === 0) say('The granaries are empty and the people are hungry.', 'bad');
-  if (Math.random() < .025 && m > 10) { const g = Math.random() < .6, who = pick(['Caesar', 'Cleopatra', 'Attila']); S.temp.push({ k: 'External events', v: g ? 6 : -5, left: 6, len: 6 }); say(g ? `Good news of ${who} cheers the city.` : `Troubling news of ${who} reaches the city.`, g ? 'good' : 'bad'); }
+  if (S.hungry && m % 6 === 0) say(msg('The granaries are empty and the people are hungry.'), 'bad');
+  if (Math.random() < .025 && m > 10) { const g = Math.random() < .6, who = pick(['Caesar', 'Cleopatra', 'Attila']); S.temp.push({ k: 'External events', v: g ? 6 : -5, left: 6, len: 6 }); say(g ? msg('Good news of {who} cheers the city.', { who }) : msg('Troubling news of {who} reaches the city.', { who }), g ? 'good' : 'bad'); }
   // research
-  if (S.res) { S.res.left -= 1 / (has('Further Education') ? .7 : has('Basic Education') ? .8 : has('Alphabet') ? .9 : 1); if (S.res.left <= 0) { const t = S.res.n; S.tech.push(t); S.res = null; if (/temporary/.test(TECH[t].fx)) S.temp.push({ k: 'Research', v: 10, left: 6, len: 6 }); if (t === 'Exploration') S.pts += 10; feed = null; say(`${t} is complete. ${TECH[t].fx}.`, 'good'); } }
+  if (S.res) { S.res.left -= 1 / (has('Further Education') ? .7 : has('Basic Education') ? .8 : has('Alphabet') ? .9 : 1); if (S.res.left <= 0) { const t = S.res.n; S.tech.push(t); S.res = null; if (/temporary/.test(TECH[t].fx)) S.temp.push({ k: 'Research', v: 10, left: 6, len: 6 }); if (t === 'Exploration') S.pts += 10; feed = null; say(msg('{x} is complete. {fx}.', { x: t, fx: TECH[t].fx }), 'good'); } }
   for (const k in S.freq) S.freq[k] *= .93; S.rR *= .97; S.rT = S.rT * .97 + .01;
   // donkey carts
   for (const b of blds()) if (b.send && S.b[b.send.to]) { const o = S.b[b.send.to]; let n = 20; for (const g in b.stock) { const k = min(n, b.stock[g] - b.send.keep, roomIn(o, g)); if (k > 0 && !o.block?.[g]) { b.stock[g] -= k; put(o, g, k); n -= k; } } }
   // forts recruit: one weapon, one soldier
   for (const b of blds()) if (b.type === 'fort' && !b.trip) for (const c of b.coh) if (c.n < 25) c.n += floor(takeStore(c.t, min(8, 25 - ceil(c.n))));
   senate(m); hazards(m, M); war(m, M);
-  if (S.money < 0) { if (S.loans > 0) { S.loans--; led('Senate loan', S.loan); say(`The Senate grants a loan of ${S.loan} d. ${S.loans} left.`, 'bad'); } else { S.lost = 1; say('The treasury is empty and the Senate will lend no more.', 'bad'); } }
+  if (S.money < 0) { if (S.loans > 0) { S.loans--; led('Senate loan', S.loan); say(msg('The Senate grants a loan of {n} d. {left} left.', { n: S.loan, left: S.loans }), 'bad'); } else { S.lost = 1; say(msg('The treasury is empty and the Senate will lend no more.'), 'bad'); } }
 }
 function senate(m) {
-  if (S.req) { if (m > S.req.due) { S.pts -= S.req.loss; say(`The Senate's request went unmet. −${S.req.loss} empire points.`, 'bad'); S.req = null; } }
-  else if (m > 30 && Math.random() < .03) { const g = pick(['wheat', 'stone', 'meat', 'wood', 'oil', 'wine']), n = 20 * (1 + rnd(4)); S.req = { g, n, due: m + 48, gain: 5 + n / 20, loss: 10 }; say(`The Senate requests ${n} ${GOODS[g].n.toLowerCase()} within 48 months.`); }
+  if (S.req) { if (m > S.req.due) { S.pts -= S.req.loss; say(msg("The Senate's request went unmet. −{n} empire points.", { n: S.req.loss }), 'bad'); S.req = null; } }
+  else if (m > 30 && Math.random() < .03) { const g = pick(['wheat', 'stone', 'meat', 'wood', 'oil', 'wine']), n = 20 * (1 + rnd(4)); S.req = { g, n, due: m + 48, gain: 5 + n / 20, loss: 10 }; say(msg('The Senate requests {n} {x|low} within 48 months.', { n, x: GOODS[g].n })); }
 }
-export function sendRequest() { const r = S.req; if (!r || total(r.g) < r.n) return; takeStore(r.g, r.n); S.pts += r.gain; S.req = null; say(`The Senate thanks you. +${r.gain} empire points.`, 'good'); }
+export function sendRequest() { const r = S.req; if (!r || total(r.g) < r.n) return; takeStore(r.g, r.n); S.pts += r.gain; S.req = null; say(msg('The Senate thanks you. +{n} empire points.', { n: r.gain }), 'good'); }
 export const near = (b, type) => blds().some(o => o.type === type && staffed(o) && far(o, b) <= 14 + b.s / 2);
 function hazards(m, M) {
   const hard = S.diff === 2;
   for (const b of blds()) {
     const d = DEF[b.type]; if (b.type === 'rubble' || d.cat === 'dec' || b.type === 'well') continue;
     if (hard) { b.risk = clamp((b.risk || 0) + (d.hot ? 5 : 1.6) * (.5 + Math.random()) - (near(b, 'fire') ? 9 : 0)); if (b.risk >= 100) ignite(b); }
-    if (b.type === 'house' && hard && b.own && pop() > 2500) { b.riot = clamp(b.riot + max(0, 9 - b.l) * .5 * min(2, pop() / 5000) * (near(b, 'watch') ? .25 : 1)); if (b.riot >= 100) { b.riot = 0; b.mob = 14; say('A riot has broken out!', 'bad', ...mid(b)); } }
+    if (b.type === 'house' && hard && b.own && pop() > 2500) { b.riot = clamp(b.riot + max(0, 9 - b.l) * .5 * min(2, pop() / 5000) * (near(b, 'watch') ? .25 : 1)); if (b.riot >= 100) { b.riot = 0; b.mob = 14; say(msg('A riot has broken out!'), 'bad', ...mid(b)); } }
   }
-  if (m > 20 && M.bf && Math.random() < .03) { const c = blds().filter(b => b.type !== 'town' && DEF[b.type].cat !== 'dec' && b.type !== 'rubble'); if (c.length) { say('A bush fire has reached the city.', 'bad'); ignite(pick(c)); } }
-  if (m > 40 && M.eq && Math.random() < .012) { say('An earthquake strikes!', 'bad'); S.quake = S.time; for (const b of blds()) if (b.type !== 'town' && b.type !== 'rubble' && Math.random() < .07) destroy(b, 1); }
-  if (M.an === S.stage && !S.wolves) S.wolves = m; if (S.wolves && (m - S.wolves) % 24 === 6) { spawn('wolf', 3); say('Wolves have come out of the forest. Watch towers will drive them off.', 'bad'); }
+  if (m > 20 && M.bf && Math.random() < .03) { const c = blds().filter(b => b.type !== 'town' && DEF[b.type].cat !== 'dec' && b.type !== 'rubble'); if (c.length) { say(msg('A bush fire has reached the city.'), 'bad'); ignite(pick(c)); } }
+  if (m > 40 && M.eq && Math.random() < .012) { say(msg('An earthquake strikes!'), 'bad'); S.quake = S.time; for (const b of blds()) if (b.type !== 'town' && b.type !== 'rubble' && Math.random() < .07) destroy(b, 1); }
+  if (M.an === S.stage && !S.wolves) S.wolves = m; if (S.wolves && (m - S.wolves) % 24 === 6) { spawn('wolf', 3); say(msg('Wolves have come out of the forest. Watch towers will drive them off.'), 'bad'); }
 }
-function ignite(b) { if (b.burn) return; b.burn = 1; b.risk = 0; say(`${b.type === 'house' ? 'A house' : DEF[b.type].n} is on fire!`, 'bad', ...mid(b)); }
+function ignite(b) { if (b.burn) return; b.burn = 1; b.risk = 0; say(msg('{x} is on fire!', { x: b.type === 'house' ? msg('A house') : DEF[b.type].n }), 'bad', ...mid(b)); }
 
 // ---------- war ----------
 const MIL = () => MISSIONS[S.mission].f || [];
@@ -454,15 +456,15 @@ export const might = b => b.coh.reduce((a, c) => a + c.n * (c.t === 'sword' ? 1.
 const hurt = (b, f) => { for (const c of b.coh) c.n = floor(c.n * (1 - f)); };
 function war(m, M) {
   for (const f of MIL()) { if (S.own[f[0]]) continue; const g = S.garr[f[0]]; if (g < f[3]) S.garr[f[0]] = min(f[3], g + 1);
-    if (m > 48 && m % 30 === 0) { S.armies.push({ i: S.nid++, from: f[0], people: f[5], lon: f[1], lat: f[2], n: round(f[3] * .25 * (1 + S.diff * .25) + m / 12), left: 8 }); say(`An army has left ${f[0]} and marches on the city.`, 'bad'); } }
-  for (const a of S.armies) if (--a.left <= 0) { for (let n = a.n; n > 0; n -= 25) spawn(n > a.n / 2 ? 'melee' : 'archer', min(25, n), a.people); say(`${a.people} troops are at the edge of the city. Order your cohorts to meet them.`, 'bad'); }
+    if (m > 48 && m % 30 === 0) { S.armies.push({ i: S.nid++, from: f[0], people: f[5], lon: f[1], lat: f[2], n: round(f[3] * .25 * (1 + S.diff * .25) + m / 12), left: 8 }); say(msg('An army has left {x} and marches on the city.', { x: f[0] }), 'bad'); } }
+  for (const a of S.armies) if (--a.left <= 0) { for (let n = a.n; n > 0; n -= 25) spawn(n > a.n / 2 ? 'melee' : 'archer', min(25, n), a.people); say(msg('{people} troops are at the edge of the city. Order your cohorts to meet them.', { people: a.people }), 'bad'); }
   S.armies = S.armies.filter(a => a.left > 0);
   for (const b of blds()) if (b.trip && --b.trip.left <= 0) {
-    const t = b.trip, foe = t.army ? S.armies.find(a => a.i === t.army) : null, p = might(b); if (t.home) { b.trip = null; for (const [k, c] of b.coh.entries()) { c.x = b.x + k * 2; c.y = b.y + b.s; c.tx = null; } say('A legion has returned to its fort.'); continue; }
+    const t = b.trip, foe = t.army ? S.armies.find(a => a.i === t.army) : null, p = might(b); if (t.home) { b.trip = null; for (const [k, c] of b.coh.entries()) { c.x = b.x + k * 2; c.y = b.y + b.s; c.tx = null; } say(msg('A legion has returned to its fort.')); continue; }
     const e = t.army ? foe?.n : S.garr[t.city]; b.trip = { home: 1, left: 3, lon: t.lon, lat: t.lat };
     if (!e || S.own[t.city]) continue;
-    if (p >= e) { hurt(b, (e / p) ** 1.5 * .8); if (foe) { S.armies = S.armies.filter(a => a !== foe); say('Our legion destroyed the enemy army.', 'good'); } else { S.own[t.city] = 1; S.cnt.capture++; S.pts += 25; say(`${t.city} has been captured. +25 empire points.`, 'good'); } }
-    else { const left = ceil(e * (1 - (p / e) ** 1.5 * .8)); if (foe) foe.n = left; else S.garr[t.city] = left; hurt(b, .85); say('Our legion was beaten back with heavy losses.', 'bad'); }
+    if (p >= e) { hurt(b, (e / p) ** 1.5 * .8); if (foe) { S.armies = S.armies.filter(a => a !== foe); say(msg('Our legion destroyed the enemy army.'), 'good'); } else { S.own[t.city] = 1; S.cnt.capture++; S.pts += 25; say(msg('{x} has been captured. +25 empire points.', { x: t.city }), 'good'); } }
+    else { const left = ceil(e * (1 - (p / e) ** 1.5 * .8)); if (foe) foe.n = left; else S.garr[t.city] = left; hurt(b, .85); say(msg('Our legion was beaten back with heavy losses.'), 'bad'); }
   }
 }
 export function order(c, x, y) { // send a cohort to the open tile nearest (x, y)
@@ -478,17 +480,17 @@ function combat(dt) {
     const t = TOWN(); if (!t) return;
     const hit = step(e, foeField(), e.t === 'wolf' ? 1.3 : .9, dt, 1);
     if (hit === true && e.t === 'wolf') { e.n = 0; continue; } // finding only the town square, wolves slink off
-    if (hit) { const b = hit === true ? t : S.b[occ[hit]]; if (b) { b.hp -= e.n * dt * (e.t === 'wolf' ? .5 : .35); if (b.hp <= 0) { say(`${b.type === 'house' ? 'A house' : DEF[b.type].n} was destroyed.`, 'bad', e.x, e.y); destroy(b, 1); } } }
+    if (hit) { const b = hit === true ? t : S.b[occ[hit]]; if (b) { b.hp -= e.n * dt * (e.t === 'wolf' ? .5 : .35); if (b.hp <= 0) { say(msg('{x} was destroyed.', { x: b.type === 'house' ? msg('A house') : DEF[b.type].n }), 'bad', e.x, e.y); destroy(b, 1); } } }
   }
   for (const c of sq) { const tw = S.foes.length && blds().some(b => b.type === 'tower' && far(b, { x: c.x, y: c.y, s: 1 }) < 3), R = c.t === 'sword' ? 1.8 : tw ? 9 : 6; const e = S.foes.find(e => hypot(c.x - e.x, c.y - e.y) < R); if (e) e.n -= c.n * dt * (c.t === 'sword' ? c.form === 'turtle' ? .04 : .1 : R > 2 && hypot(c.x - e.x, c.y - e.y) < 1.8 ? .03 : .06) * bz; }
   for (const e of S.foes) if (e.t === 'wolf' && near({ x: e.x, y: e.y, s: 1 }, 'watch')) e.n -= dt * .5;
-  if (S.foes.length) { S.foes = S.foes.filter(e => e.n > .3); if (!S.foes.length) say('The city is safe again.', 'good'); }
+  if (S.foes.length) { S.foes = S.foes.filter(e => e.n > .3); if (!S.foes.length) say(msg('The city is safe again.'), 'good'); }
 }
 
 // ---------- trade ----------
 export const routeCost = () => 500 * (has('Cartography') ? .5 : has('Sundial') ? .75 : 1);
 export const cityGoods = id => { const c = CITIES[id]; return { sells: c[5].split(' '), buys: c[6].split(' ') }; };
-export function openRoute(id) { if (S.open[id] || S.money < routeCost()) return; led('Trade routes', -routeCost()); S.open[id] = 1; S.pts += 8; say(`A trade route to ${CITIES[id][0]} is open. +8 empire points.`, 'good'); }
+export function openRoute(id) { if (S.open[id] || S.money < routeCost()) return; led('Trade routes', -routeCost()); S.open[id] = 1; S.pts += 8; say(msg('A trade route to {x} is open. +8 empire points.', { x: CITIES[id][0] }), 'good'); }
 export function tradeRoad(id) { if (S.trade[id] || S.money < 400) return; led('Trade routes', -400); S.trade[id] = 1; S.pts += 5; }
 export function tripMonths(b, id) {
   const c = CITIES[id], m = MISSIONS[S.mission].at, d = hypot(c[1] - m[0], c[2] - m[1]), sea = c[3] === 'sea';
@@ -498,10 +500,10 @@ function tickTrade(b, mo) {
   const t = b.tr, sea = DEF[b.type].trade === 'sea'; b.why = '';
   if (b.go) { if ((b.go.left -= mo) <= 0) { const g = b.go; b.go = null; const v = GOODS[g.g].p * g.n;
     if (g.mode === 'sell') { led('Trade income', v * (has('Free Enterprise') ? 1.1 : 1)); S.sold[g.g] = (S.sold[g.g] || 0) + g.n; } else putStore(g.g, g.n); } return; }
-  if (!staffed(b)) return; if (!t.city || !t.g || !S.open[t.city] || t.n < 1) { b.why = 'Choose a city and a good'; return; }
-  if (sea && !b.ship) { if (ready('ship')) { takeMade('ship', 1); b.ship = 1; } else { b.why = 'Needs a ship from a large boatyard'; return; } }
-  if (t.mode === 'sell') { const n = floor(min(t.n, total(t.g))); if (n < 1) { b.why = `No ${GOODS[t.g].n.toLowerCase()} in storage`; return; } takeStore(t.g, n); b.go = { g: t.g, n, mode: 'sell' }; }
-  else { const room = storesFor(t.g).reduce((a, s) => a + max(0, roomIn(s, t.g)), 0), n = floor(min(t.n, room, max(0, S.money) / GOODS[t.g].p)); if (n < 1) { b.why = room < 1 ? 'No storage room' : 'Not enough denarii'; return; } led('Imports', -n * GOODS[t.g].p); b.go = { g: t.g, n, mode: 'buy' }; }
+  if (!staffed(b)) return; if (!t.city || !t.g || !S.open[t.city] || t.n < 1) { b.why = msg('Choose a city and a good'); return; }
+  if (sea && !b.ship) { if (ready('ship')) { takeMade('ship', 1); b.ship = 1; } else { b.why = msg('Needs a ship from a large boatyard'); return; } }
+  if (t.mode === 'sell') { const n = floor(min(t.n, total(t.g))); if (n < 1) { b.why = msg('No {x|low} in storage', { x: GOODS[t.g].n }); return; } takeStore(t.g, n); b.go = { g: t.g, n, mode: 'sell' }; }
+  else { const room = storesFor(t.g).reduce((a, s) => a + max(0, roomIn(s, t.g)), 0), n = floor(min(t.n, room, max(0, S.money) / GOODS[t.g].p)); if (n < 1) { b.why = room < 1 ? msg('No storage room') : msg('Not enough denarii'); return; } led('Imports', -n * GOODS[t.g].p); b.go = { g: t.g, n, mode: 'buy' }; }
   b.go.left = b.go.tot = tripMonths(b, t.city);
 }
 
@@ -514,18 +516,21 @@ function tickVenue(b, mo) {
   if (d.venue === 'arena') { const list = showsFor(d.tier), [i, s] = b.show != null && b.show >= 0 ? list.find(l => l[0] === b.show) || list[0] : list.find(([, s]) => s[0] === s[1] ? ready(s[0]) > 1 : ready(s[0]) && ready(s[1])) || list[0]; need = s[0] === s[1] ? { [s[0]]: 2 } : { [s[0]]: 1, [s[1]]: 1 }; key = i; }
   else need = { music: { music: 1 }, play: { actor: 2 }, race: { team: 2 } }[d.venue];
   const miss = Object.keys(need).filter(g => ready(g) < need[g]);
-  if (miss.length) { b.why = 'Waiting for ' + miss.map(g => `${need[g]} ${GOODS[g].n.toLowerCase()}`).join(' and '); return; }
+  if (miss.length) { const [a, c] = miss.map(g => msg('{n} {x|low}', { n: need[g], x: GOODS[g].n })); b.why = c ? msg('Waiting for {a} and {b}', { a, b: c }) : msg('Waiting for {a}', { a }); return; }
   for (const g in need) takeMade(g, need[g]);
   b.why = ''; b.on = 5; S.freq[d.venue] = (S.freq[d.venue] || 0) + 1; if (d.venue === 'arena') S.seen[key] = month(); if (d.venue === 'race') S.cnt.race++;
 }
 
 // ---------- goals ----------
 export function goalNow([k, n, x]) { return k === 'good' ? total(x) : k === 'house' ? blds().filter(b => b.type === 'house' && b.own && b.l >= x).length : k === 'pop' ? pop() : k === 'civ' ? S.civ.total : k === 'money' ? S.money : k === 'empire' ? S.pts : k === 'sold' ? S.sold[x] || 0 : k === 'visit' ? S.visit[x] || 0 : S.cnt[k]; }
-export function goalText([k, n, x]) { const f = n.toLocaleString('en'); return { good: () => `Store ${f} ${GOODS[x].n.toLowerCase()}`, house: () => `${f} homes at ${HOUSES[x].n.toLowerCase()} or better`, pop: () => `Population ${f}`, civ: () => `Civilization rating ${f}`, money: () => `Hold ${f} d`, empire: () => `${f} empire points`, sold: () => `Sell ${f} ${GOODS[x].n.toLowerCase()}`, visit: () => `${f} baths taken`, wed: () => `${f} weddings`, race: () => `${f} chariot races`, capture: () => `Capture ${f} enemy cities` }[k](); }
+export function goalText([k, n, x]) {
+  return { good: () => msg('Store {n} {x|low}', { n, x: GOODS[x].n }), house: () => msg('{n} homes at {x|low} or better', { n, x: HOUSES[x].n }), pop: () => msg('Population {n}', { n }), civ: () => msg('Civilization rating {n}', { n }), money: () => msg('Hold {n} d', { n }), empire: () => msg('{n} empire points', { n }),
+    sold: () => msg('Sell {n} {x|low}', { n, x: GOODS[x].n }), visit: () => msg('{n} baths taken', { n }), wed: () => msg('{n} weddings', { n }), race: () => msg('{n} chariot races', { n }), capture: () => msg('Capture {n} enemy cities', { n }) }[k]();
+}
 function goals() {
   const M = MISSIONS[S.mission], st = M.stages[S.stage]; if (!st || S.won) return;
-  if (M.limit && S.stage === 0 && month() > M.limit) { S.lost = 1; say('Time has run out.', 'bad'); return; }
-  if (st.every(g => goalNow(g) >= g[1])) { S.stage++; if (S.stage >= M.stages.length) { S.won = 1; say(`${M.n} is complete.`, 'good'); } else { say('Stage complete. New goals have arrived.', 'good'); } }
+  if (M.limit && S.stage === 0 && month() > M.limit) { S.lost = 1; say(msg('Time has run out.'), 'bad'); return; }
+  if (st.every(g => goalNow(g) >= g[1])) { S.stage++; if (S.stage >= M.stages.length) { S.won = 1; say(msg('{x} is complete.', { x: M.n }), 'good'); } else { say(msg('Stage complete. New goals have arrived.'), 'good'); } }
 }
 export function research(n) { const t = TECH[n]; if (S.res || has(n) || t.req && !has(t.req) || S.money < t.cost) return; led('Research', -t.cost); S.res = { n, left: t.mo, tot: t.mo }; }
 
@@ -548,7 +553,7 @@ function secondly() {
       if (b.burn) { b.hp -= help ? 1 : 4; if (Math.random() < (help ? .15 : .01) + (wet ? .05 : 0)) b.burn = 0; }
       if (b.mob) { if (--b.mob <= 0 || help && Math.random() < .3) b.mob = 0; }
       if (Math.random() < .05) { const o = blds().find(o => o !== b && !o.burn && o.type !== 'rubble' && o.type !== 'town' && far(o, b) < (o.s + b.s) / 2 + 1.5); if (o) if (b.mob) o.hp -= 30; else if (Math.random() < .3) ignite(o); if (o && o.hp <= 0) destroy(o, 1); }
-      if (b.hp <= 0) { destroy(b, 1); say('A building burned down.', 'bad', b.x, b.y); }
+      if (b.hp <= 0) { destroy(b, 1); say(msg('A building burned down.'), 'bad', b.x, b.y); }
     } else if (b.hp < d.hp && !S.foes.length) b.hp = min(d.hp, b.hp + .5);
   }
   goals();

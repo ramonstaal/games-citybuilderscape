@@ -1,1 +1,1 @@
-{"type":"module","scripts":{"test":"node test.js","start":"python3 -m http.server 5173"}}
+{"type":"module","scripts":{"test":"node test-lang.js && node test.js","start":"python3 -m http.server 5173"}}
