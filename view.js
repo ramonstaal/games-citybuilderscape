@@ -87,9 +87,9 @@ function garden(k, s, o = {}) { k.box(s - .1, .06, s - .1, 0, 0, 0, '#7f9a4a'); 
 function fountain(k, s) { const r = s / 2 - .2; return k.cyl(r, .3, 0, 0, 0, C.marble, r, 20).cyl(r * .88, .32, 0, 0, 0, C.water, r * .88, 20).cyl(.12, .9 * s / 2, 0, .2, 0, C.marble).cyl(.15, .12, 0, .2 + .9 * s / 2, 0, C.marble, r * .45, 14).ball(.13, 0, .45 + .9 * s / 2, 0, '#bfe3e2'); }
 function arch(k, s) { const w = s * .3; for (const q of [-1, 1]) k.box(w, s * .9, s * .4, q * (s / 2 - w / 2), 0, 0, C.marble); return k.box(s, s * .35, s * .45, 0, s * .9, 0, C.marble).box(s * .8, .1, s * .47, 0, s * 1.02, 0, C.gold); }
 const towerM = (k, h, c, top) => { k.box(1.3, h, 1.3, 0, 0, 0, c).box(1.6, .15, 1.6, 0, h, 0, C.wood); for (const x of [-.65, .65]) for (const z of [-.65, .65]) k.box(.1, .7, .1, x, h, z, C.wood); return k.pyr(1.9, .6, 0, h + .7, 0, top).box(.35, .6, .05, 0, 0, .66, C.dark); };
-function farm(k, id) {
-  const gc = GC[DEF[id].out] || C.green; k.box(3.8, .05, 3.8, 0, 0, 0, C.soil).box(1.3, .8, 1, -1.1, 0, -1.2, C.plaster).roof(1.5, .5, 1.25, -1.1, .8, -1.2);
-  if (id === 'goat' || id === 'geese') { pen(k, 3.6).box(3.4, .07, 3.4, 0, 0, 0, '#93a052').box(1.3, .8, 1, -1.1, 0, -1.2, C.plaster); for (const [x, z] of [[.4, .2], [1, -.8], [-.6, 1], [.9, 1.1], [-1.1, .3]]) id === 'goat' ? beast(k, x, z, x > .5 ? '#6f5a48' : '#e6dcc8') : k.ball(.15, x, .2, z, '#f1ede2').box(.05, .25, .05, x + .1, .25, z, '#f1ede2'); return k; }
+function farm(k, id, bare) { // bare: only the field, for the modelled farmhouse
+  const gc = GC[DEF[id].out] || C.green; k.box(3.8, .05, 3.8, 0, 0, 0, C.soil); if (!bare) k.box(1.3, .8, 1, -1.1, 0, -1.2, C.plaster).roof(1.5, .5, 1.25, -1.1, .8, -1.2);
+  if (id === 'goat' || id === 'geese') { pen(k, 3.6).box(3.4, .07, 3.4, 0, 0, 0, '#93a052'); for (const [x, z] of [[.4, .2], [1, -.8], [-.6, 1], [.9, 1.1], [-1.1, .3]]) id === 'goat' ? beast(k, x, z, x > .5 ? '#6f5a48' : '#e6dcc8') : k.ball(.15, x, .2, z, '#f1ede2').box(.05, .25, .05, x + .1, .25, z, '#f1ede2'); return k; }
   const orchard = /olive|fruit|date/.test(id);
   for (let i = 0; i < 6; i++) for (let j = 0; j < (orchard ? 5 : 1); j++) { const z = -1.6 + i * .64, x0 = z < -.5 ? .9 : 0, w = z < -.5 ? 1.8 : 3.4;
     if (!orchard) k.box(w, id === 'grape' ? .5 : .3, id === 'grape' ? .16 : .38, x0, .04, z, id === 'grape' ? '#6d7d3c|grass' : id === 'flax' ? '#8fa3b8|grass' : gc + '|thatch'); else if (!(i % 2) && (z > -.5 || j > 2)) { const x = -1.5 + j * .75; if (id === 'date') { k.cyl(.05, .9, x, 0, z, C.wood); for (let q = 0; q < 5; q++) k.box(.42, .04, .1, x + sin(q * 1.26) * .17, .9, z + cos(q * 1.26) * .17, C.deep, q * 1.26 - PI / 2); } else k.tree(x, z, .72, id === 'olive' ? '#8a9560' : C.green).ball(.1, x + .15, .6, z + .18, gc); } }
@@ -148,6 +148,15 @@ function model(id, l) {
   if (/mus|act|murm|thra|reti/.test(id)) return hall(k, s, { musician: '#c98a5a', actors: C.ochre }[id] || C.plaster, { porch: 1 });
   return hall(k, s, d.cat === 'sec' ? C.stone : C.plaster, { porch: d.cat === 'srv' });
 }
+function extra(id, wide) { // kit parts that go with a modelled building: fields, and goods or rocks that tell apart those sharing a model
+  const k = new Kit(), d = DEF[id], c = d && GC[d.out]; if (!d) return; if (d.farm) return farm(k, id, true);
+  if (/swords|javelins/.test(id)) { k.box(.9, .06, .08, .75, .45, 1.15, C.wood); for (const x of [.32, 1.18]) k.box(.07, .5, .07, x, .06, 1.15, C.wood); for (let i = 0; i < 5; i++) id === 'swords' ? k.box(.07, .6, .02, .45 + i * .15, .12, 1.21, c).box(.16, .04, .05, .45 + i * .15, .6, 1.21, C.gold) : k.box(.03, 1, .03, .45 + i * .15, .08, 1.21, c).box(.05, .12, .02, .45 + i * .15, 1.08, 1.21, GC.sword); return k; } // a rack of weapons
+  if (id === 'barber') return k.cyl(.17, .3, .75, .06, 1.15, C.wood, .19).cyl(.13, .34, 1.15, .06, 1.1, C.marble, .2).cyl(.17, .02, 1.15, .39, 1.1, C.water); // a stool and a basin
+  if (/carpenter|cabinet/.test(id)) k.box(2.72, .05, 2.36, 0, 0, 0, C.stone); // its paving has gaps
+  if (d.cat === 'com' && c && id !== 'mill') { for (const [x, z, n] of [[.95, 1.12, .3], [.6, 1.2, .24], [1.15, .8, .24]]) { k.box(n, .24, n, x, .08, z, C.wood); for (let i = 0; i < 4; i++) k.ball(n * .25, x + (i % 2 - .5) * n * .5, .34, z + ((i >> 1) - .5) * n * .5, c); } return k; }
+  if (d.kind === 'fountain') return k.cyl(wide * .34, .02, 0, wide * .2, 0, C.water, wide * .34, 28); // the model's basin came out dry
+  if (id === 'iron' || id === 'marble') { for (const [x, z, h] of [[1.05, .95, .42], [.72, 1.12, .3], [1.1, .55, .3], [.1, 1.1, .34]]) k.box(.4, h, .36, x, .06, z, GC[id] + '|sand', x); return k; }
+}
 const geos = {}; const geo = (id, l = 0) => geos[id + l] ||= (model(id, l) || new Kit().box(1, 1, 1, 0, 0, 0, C.red)).done();
 const rubble = s => geos['r' + s] ||= (() => { const k = new Kit(); for (let i = 0; i < s * s * 3; i++) k.box(.3, .15 + (i % 3) * .07, .22, sin(i * 9.1) * (s / 2 - .3), 0, sin(i * 5.3 + 1) * (s / 2 - .3), i % 3 ? C.stone : C.tile2, i); return k.done(); })();
 
@@ -164,7 +173,7 @@ export async function init(canvas) {
   ring = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#8fd06a', transparent: true, opacity: .8, depthWrite: false })); ring.visible = false; scene.add(ring);
   ghost = new THREE.Mesh(geo('well'), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: .75 })); ghost.visible = false; scene.add(ghost);
   line = pool(new THREE.BoxGeometry(.94, .12, .94), new THREE.MeshBasicMaterial({ transparent: true, opacity: .65 }), 200);
-  kin = Folk.figures(Kit); await Promise.all([Folk.load(kin), Models.load(geos, Kit, mat, dull)]); flesh = Folk.material(); for (const n in kin) crowd[n] = people(n, 1000);
+  kin = Folk.figures(Kit); await Promise.all([Folk.load(kin), Models.load(geos, Kit, mat, dull, extra)]); flesh = Folk.material(); for (const n in kin) crowd[n] = people(n, 1000);
   inst.load = pool(new THREE.BoxGeometry(.17, .14, .17).translate(0, .3, .17), new THREE.MeshStandardMaterial(), 1200);
   inst.mark = pool(new THREE.ConeGeometry(.3, .6, 4).rotateX(PI), new THREE.MeshBasicMaterial(), 300); inst.fire = pool(new THREE.ConeGeometry(.35, 1.1, 6).translate(0, .5, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: .85 }), 300);
   const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = cv.getContext('2d'), px = g.createImageData(64, 64), edge = v => { v = min(1, min(v, 63 - v) / 15); return v * v * (3 - 2 * v); }; for (let i = 0; i < 4096; i++) px.data[i * 4 + 3] = 255 * edge(i % 64) * edge(i >> 6); g.putImageData(px, 0, 0);
@@ -224,7 +233,7 @@ function buildings() {
   for (const b of Object.values(S.b)) {
     const d = DEF[b.type], prog = d.wonder && b.got < 1e6 ? min(1, .06 + (b.got + b.prog / 2) / d.wonder / 2) : 1, key = [b.type, b.l, b.x, b.y, b.rot, b.top ? 1 : 0, b.s, prog.toFixed(2), b.dil ? 1 : 0].join(); let m = meshes.get(b.id);
     if (m?.key === key) continue; if (m) bg.remove(m); const g = b.type === 'rubble' ? rubble(b.s) : geo(b.type, b.l || 0);
-    m = new THREE.Mesh(g, b.dil ? g.userData.old || dull : g.userData.skin || mat); m.key = key; m.bid = b.id; m.castShadow = m.receiveShadow = true; const [x, z] = G.mid(b); m.position.set(x, topOf(b), z); m.rotation.y = -(b.rot || 0) * PI / 2; m.scale.y = prog; if (b.type === 'aqueduct') m.visible = false; bg.add(m); meshes.set(b.id, m);
+    m = new THREE.Mesh(g, b.dil ? g.userData.old || dull : g.userData.skin || mat); m.key = key; m.bid = b.id; m.castShadow = m.receiveShadow = true; const [x, z] = G.mid(b); m.position.set(x, topOf(b) + (prog < 1 ? .06 : 0), z); m.rotation.y = -(b.rot || 0) * PI / 2; m.scale.y = prog; if (b.type === 'aqueduct') m.visible = false; bg.add(m); meshes.set(b.id, m);
   }
   for (const [id, m] of meshes) if (!S.b[id]) { bg.remove(m); meshes.delete(id); }
 }
@@ -259,9 +268,9 @@ export function frame(dt, sel) {
     const troop = (q, n, x, z, c, cs) => { const m = Math.ceil(n), w = q.form === 'turtle' ? 4 : 7; for (let i = 0; i < m; i++) { const px = x + (i % w - w / 2) * .33, pz = z + (floor(i / w) - 1) * .33; person(crowd.hoplite, px, .05, pz, q.r || 0, 1.15, c, i); put(load, px, .1, pz, q.r || 0, 1.5, cs); } };
     for (const b of Object.values(S.b)) {
       if (b.type === 'fort' && !b.trip) for (const c of b.coh) if (c.n > 0) troop(c, c.n, c.x, c.y, '#a3271f', c.t === 'sword' ? '#c9a13a' : '#d8d2c4');
-      const [x, z] = G.mid(b), y = topOf(b) + 3 + sin(time * 4) * .15; if (!b.over && b.type !== 'rubble' && b.type !== 'aqueduct') put(foot, x, .05, z, 0, b.s + .75);
+      const d0 = DEF[b.type], [x, z] = G.mid(b), y = topOf(b) + 3 + sin(time * 4) * .15; if (!b.over && b.type !== 'rubble' && b.type !== 'aqueduct') put(foot, x, .05, z, 0, b.s + .75);
       if (b.ready) put(mark, x, y, z, time, 1, '#6cc24a'); else if (b.crisis) put(mark, x, y, z, time, .8, '#d2362a'); else if (DEF[b.type].w && !(b.got >= 1e6) && !G.staffed(b)) put(mark, x, y, z, time, .6, '#e0b13c');
-      if (!b.burn && Models.FLAMES[b.type]) for (const [fx, fy, fz] of Models.FLAMES[b.type]) { const t = -(b.rot || 0) * PI / 2; put(fire, x + fx * cos(t) + fz * sin(t), fy, z + fz * cos(t) - fx * sin(t), time * 2 + fx, .28, '#f7b03e', .22 + sin(time * 11 + fx * 5) * .05); }
+      if (!b.burn && Models.FLAMES[b.type] && !(d0.wonder && b.got < 1e6)) for (const [fx, fy, fz, fs = .28] of Models.FLAMES[b.type]) { const t = -(b.rot || 0) * PI / 2; put(fire, x + fx * cos(t) + fz * sin(t), fy, z + fz * cos(t) - fx * sin(t), time * 2 + fx, fs, '#f7b03e', fs * .8 + sin(time * 11 + fx * 5) * .05); }
       if (b.burn || b.mob) for (let i = 0; i < 6; i++) put(fire, x + sin(i * 2.4) * b.s * .35, topOf(b) + .6, z + cos(i * 2.4) * b.s * .35, time * 3 + i, 1, b.mob ? '#7a2a2a' : i % 2 ? '#f08a24' : '#f7c93e', 1 + sin(time * 11 + i * 2) * .4);
     }
     for (const e of S.foes) if (e.t === 'wolf') for (let i = 0; i < Math.ceil(e.n); i++) put(load, e.x + i * .5, .1, e.y + i * .3, e.r || 0, 3, '#5b544e'); else troop(e, e.n, e.x, e.y, { Egyptian: '#3a7f86', Carthaginian: '#6a4a8a', Germanic: '#4d6236' }[e.people] || '#444', '#5a4a3a');
