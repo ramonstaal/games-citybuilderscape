@@ -85,6 +85,8 @@ function info() {
     const d = DEF[b.type], w = d.w ? G.workers(b) : [];
     h = `<h2>${tr(d.n)}</h2><p class="dim">${b.type === 'rubble' ? tr('Remains of a {x|low}. Build over it freely.', { x: b.was }) : about(d)}</p>`;
     if (d.w && !(b.got >= 1e6)) h += row(tr('Staff'), tr('{n} of {m}', { n: w.length, m: d.w }), w.length ? '' : 'bad');
+    if (d.w && !(b.got >= 1e6) && G.blocked(b)) h += `<p class="bad">${tr('No path to this workplace. Leave a free tile beside it that people can walk to.')}</p>`;
+    if (b.pri && !b.off && !(b.got >= 1e6) && w.length < d.w) h += `<p class="dim">${tr('First in line for free settlers.')}</p>`;
     if (b.off) h += `<p class="bad">${tr('Closed.')}</p>`; else if (b.why && !(d.w && !w.length)) h += `<p class="bad">${tr(b.why)}.</p>`; else if (d.w && !w.length && !(b.got >= 1e6)) h += `<p class="bad">${tr('Nobody works here yet. New settlers take open jobs.')}</p>`;
     if (d.farm) h += row(tr('Soil quality'), fmt(b.fert * 100) + '%'); if (d.piped || b.type === 'cistern') h += row(tr('Water'), b.wet ? tr('Connected') : b.type === 'cistern' ? tr('No fed aqueduct within 6 tiles') : tr('No cistern in range'), b.wet ? 'good' : 'bad');
     if (d.wonder && b.got < 1e6) h += row(tr('Stone delivered'), tr('{n} of {m}', { n: b.got, m: d.wonder })) + bar(b.got / d.wonder * 50 + b.prog / d.wonder * 25);
@@ -103,7 +105,7 @@ function info() {
     }
     if (b.coh) h += b.trip ? `<p>${tripText(b)}</p>` : `<h3>${tr('Cohorts')}</h3>` + b.coh.map((c, k) => `<div class="row"><span>${c.t === 'sword' ? tr('Legionaries') : tr('Velites')} ${Math.ceil(c.n)}/25</span><span>${btn(tr('Order'), `coh:${b.id}:${k}`, `class="${coh && coh[0] === b.id && coh[1] === k ? 'on' : ''}"`)} ${btn(c.form === 'line' ? tr('Line') : tr('Turtle'), `form:${b.id}:${k}`)} ${btn(tr('Swap'), `arm:${b.id}:${k}`, c.n >= 1 || MISSIONS[S.mission].no?.includes('javelins') ? 'disabled' : '')}</span></div>`).join('') + `<p class="dim">${tr('Each soldier needs a sword or javelin from a warehouse. Send the legion abroad from the Army report.')}</p>`;
     if (S.diff === 2 && b.risk > 1) h += `<h3>${tr('Fire risk')}</h3>${bar(b.risk, 'bad')}`;
-    h += `<div class="btns">${d.w && !(b.got >= 1e6) ? btn(b.off ? tr('Open') : tr('Close'), 'off:' + b.id) : ''}${b.type !== 'town' ? btn(tr('Demolish'), 'raze:' + b.id) : ''}${b.top ? btn(tr('Residents upstairs'), 'sel:' + b.top) : ''}</div>`;
+    h += `<div class="btns">${d.w && !(b.got >= 1e6) ? btn(b.off ? tr('Open') : tr('Close'), 'off:' + b.id) + btn(tr('Priority'), 'pri:' + b.id, `class="${b.pri ? 'on' : ''}" aria-pressed="${!!b.pri}"`) : ''}${b.type !== 'town' ? btn(tr('Demolish'), 'raze:' + b.id) : ''}${b.top ? btn(tr('Residents upstairs'), 'sel:' + b.top) : ''}</div>`;
   }
   set('info', h);
 }
@@ -161,7 +163,7 @@ const A = {
   pause: () => paused = !paused, speed: v => { speed = +v; paused = false; }, cat: k => { cat = cat === k ? null : k; }, tool: id => setTool(tool?.id === id ? null : { id }),
   look: id => { const b = B(id); if (!b) return; setTool(null); dlg = null; sel = { b: b.id }; [V.view.x, V.view.z] = G.mid(b); },
   dlg: k => dlg = dlg === k ? null : k, close: () => dlg = null, tech: n => G.research(n), city: k => cityPick = k, open: () => G.openRoute(cityPick), troad: () => G.tradeRoad(cityPick), 'send!': () => G.sendRequest(),
-  up: id => setTool({ id: 'house', h: B(id) }), move: id => { const h = B(id); setTool({ id: 'house', h, mv: 1 }); }, raze: id => { G.destroy(B(id)); sel = null; }, off: id => B(id).off = !B(id).off, sel: id => sel = { b: +id }, job: i => jobFor = +i,
+  up: id => setTool({ id: 'house', h: B(id) }), move: id => { const h = B(id); setTool({ id: 'house', h, mv: 1 }); }, raze: id => { G.destroy(B(id)); sel = null; }, off: id => B(id).off = !B(id).off, pri: id => B(id).pri = B(id).pri ? 0 : 1, sel: id => sel = { b: +id }, job: i => jobFor = +i,
   block: (id, g) => { const b = B(id); b.block ||= {}; b.block[g] = b.block[g] ? 0 : 1; }, send: id => sendFor = +id, unsend: id => B(id).send = null,
   coh: (id, k) => coh = coh && coh[0] === +id && coh[1] === +k ? null : [+id, +k], form: (id, k) => { const c = B(id).coh[k]; c.form = c.form === 'line' ? 'turtle' : 'line'; }, arm: (id, k) => { const c = B(id).coh[k]; c.t = c.t === 'sword' ? 'javelin' : 'sword'; },
   march: (id, t, x) => { const f = MISSIONS[G.S.mission].f?.find(f => f[0] === x), a = G.S.armies.find(a => a.i === +x); G.march(B(id), t === 'a' ? { army: a.i, lon: a.lon, lat: a.lat } : { city: x, lon: f[1], lat: f[2] }); },

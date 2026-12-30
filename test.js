@@ -76,4 +76,9 @@ G.newGame('fields', 1); G.S.money = 90000; G.place('town', 38, 38); B('shack', 3
   B('well'); B('goat', 2); months(8); for (const k of ['home:water', 'work:goat']) assert(!keys().includes(k), k + ' still reported');
   const g = G.blds().find(b => b.type === 'granary'); for (const b of G.blds()) if (b.type === 'goat' || b.type === 'butcher') { b.off = 1; b.stock = {}; } const seen = new Set(); g.stock = { bread: 12 }; for (let i = 0; i < 24; i++) { months(1); G.shortages().forEach(s => seen.add(s.k + ' ' + tr(s.text))); } console.log([...seen]); assert([...seen].some(s => /food Food: gone/.test(s)) && [...seen].some(s => /No food/.test(s)), 'food');
   G.S.money = 30; G.S.wages = 10; months(1); G.S.money = 1; G.touch(); assert(keys().includes('money'), 'money'); }
+// Seventh: a priority workplace is staffed before older ones, and an enclosed one is reported.
+G.newGame('fields', 0); G.S.money = 90000; G.place('town', 38, 38); B('warehouse'); B('flax', 4); B('cabinet');
+{ const c = G.blds().find(b => b.type === 'cabinet'); c.pri = 1; for (let i = 0; i < 15; i++) G.tick(.1); assert.equal(G.workers(c).length, 1, 'priority'); assert(!G.blocked(c) && G.blds().some(b => !G.staffed(b)));
+  for (let k = 0; k < c.s; k++) for (const [x, y] of [[c.x + k, c.y - 1], [c.x + k, c.y + c.s], [c.x - 1, c.y + k], [c.x + c.s, c.y + k]]) G.place('wall', x, y); // a neighbour may already fill the tile
+  months(6); assert(G.blocked(c) && G.shortages().some(s => s.k === 'path'), 'enclosed'); for (const b of G.blds()) if (b.type === 'wall') G.destroy(b); assert(!G.blocked(c), 'reopened'); }
 console.log('everything passed');

@@ -103,6 +103,8 @@ function access(b) {
 }
 const fieldTo = b => field(b.id, access(b));
 function dist(a, b) { const f = fieldTo(b); let d = 1e9; for (const i of access(a)) d = min(d, f[i]); return d; }
+// No way from the Town Center, and nobody got in lately (a settlement of its own across the water does work).
+export const blocked = b => { const f = fieldTo(TOWN()); return !(S.time - b.in < MONTH * 4) && !access(b).some(i => f[i] < 1e9); };
 function step(o, f, sp, dt, foe) { // move o downhill on f; true on arrival
   let m = sp * dt;
   while (m > 0) {
@@ -231,7 +233,7 @@ function go(a, b, act, x) {
   a.nx = null; a.at = 0; a.to = b.id; a.act = act; a.x2 = x; return true;
 }
 function arrive(a, b) {
-  a.to = 0; a.at = b.id; [a.x, a.y] = mid(b); const x = a.x2;
+  a.to = 0; a.at = b.id; b.in = S.time; [a.x, a.y] = mid(b); const x = a.x2;
   if (a.act === 'pick') { const k = min(floor((b.stock[x.g] || 0) + 1e-6), x.n); if (k > 0) { b.stock[x.g] -= k; a.carry = { g: x.g, n: k }; } a.t = .5; }
   else if (a.act === 'store') { if (a.carry) { const k = min(a.carry.n, DEF[b.type].store ? roomIn(b, a.carry.g) : 99); if (k > 0) put(b, a.carry.g, k); a.carry = null; } a.t = .5; }
   else if (a.act === 'buy') { const g = x.g; if ((b.stock[g] || 0) >= 1) { b.stock[g]--; a.carry = { g, n: 1, need: x.need }; } a.t = .7; }
@@ -544,8 +546,9 @@ export function shortages() { // [{ k: key, text, why, from: buildings that supp
   const idle = {}; for (const b of all) if (b.lack && !b.off && !(b.got >= 1e6) && S.time - b.lack.t > MONTH * 2 && staffed(b)) (idle[b.lack.g] ||= []).push(b);
   for (const [g, l] of Object.entries(idle)) { const x = GOODS[g].n; add('work:' + g, l.length > 1 ? msg('{n} workplaces lack {x|low}', { n: l.length, x }) : msg('{b}: lacks {x|low}', { b: DEF[l[0].type].n, x }), { b: l[0].id, from: madeBy(g) }); }
   // people
-  const cit = S.a.filter(a => a.k === 'cit'), job = cit.filter(a => a.job), out = job.filter(a => !a.home).length, bare = job.length === cit.length ? all.filter(b => DEF[b.type].w && !b.off && !staffed(b)) : [];
-  if (bare.length) add('staff', bare.length > 1 ? msg('{n} workplaces have no staff', { n: bare.length }) : msg('{b}: no staff', { b: DEF[bare[0].type].n }), { b: bare[0].id, why: msg('Wait for settlers, or close a workplace you can spare') });
+  const cit = S.a.filter(a => a.k === 'cit'), job = cit.filter(a => a.job), out = job.filter(a => !a.home).length, bare = job.length === cit.length ? all.filter(b => DEF[b.type].w && !b.off && !staffed(b) && !blocked(b)) : [], cut = all.filter(b => DEF[b.type].w && !b.off && !(b.got >= 1e6) && blocked(b));
+  if (cut.length) add('path', cut.length > 1 ? msg('{n} workplaces cannot be reached', { n: cut.length }) : msg('{b}: cannot be reached', { b: DEF[cut[0].type].n }), { b: cut[0].id, why: msg('Leave a free tile beside it that people can walk to') });
+  if (bare.length) add('staff', bare.length > 1 ? msg('{n} workplaces have no staff', { n: bare.length }) : msg('{b}: no staff', { b: DEF[bare[0].type].n }), { b: bare[0].id, why: msg('Wait for settlers, give it priority, or close a workplace you can spare') });
   if (month() >= 6 && out * 2 > job.length) add('house', msg('{n} workers have no home', { n: out * 100 }), { from: ['shack'] });
   for (const t of ['sword', 'javelin']) { const f = all.find(b => b.type === 'fort' && !b.trip && b.coh.some(c => c.t === t && c.n < 25)); if (f && total(t) < 1) add('arms:' + t, msg('Fort: waiting for {x|low}', { x: GOODS[t].n }), { b: f.id, from: madeBy(t) }); }
   // stored goods that homes or workshops use and that keep falling
@@ -574,7 +577,7 @@ function secondly() {
   // jobs, then homes
   const count = {}; for (const a of S.a) if (a.job) count[a.job] = (count[a.job] || 0) + 1;
   let idle = S.a.filter(a => a.k === 'cit' && !a.job);
-  for (const b of blds()) { const d = DEF[b.type]; if (!d.w || b.off || b.got >= 1e6) continue; while (idle.length && (count[b.id] || 0) < d.w) { idle.pop().job = b.id; count[b.id] = (count[b.id] || 0) + 1; } if (!idle.length) break; }
+  for (const b of blds().sort((p, q) => (q.pri || 0) - (p.pri || 0))) { const d = DEF[b.type]; if (!d.w || b.off || b.got >= 1e6) continue; while (idle.length && (count[b.id] || 0) < d.w) { idle.pop().job = b.id; count[b.id] = (count[b.id] || 0) + 1; } if (!idle.length) break; }
   let homeless = S.a.filter(a => a.k === 'cit' && a.job && !a.home && S.b[a.job]);
   for (const h of blds()) if (h.type === 'house' && !h.own && homeless.length) { const a = homeless.reduce((p, q) => far(S.b[p.job], h) <= far(S.b[q.job], h) ? p : q); a.home = h.id; h.own = a.i; if (h.l === 8 && !h.wed) for (const n of HOUSES.slice(1, 8).flatMap(o => o.needs)) h.m[n] = 60; homeless = homeless.filter(o => o !== a); }
   for (const b of blds()) {
