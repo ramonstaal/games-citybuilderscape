@@ -42,6 +42,7 @@ export async function load(geos, Kit, mat, dull, extra) { // a model that fails 
     if (TURN[f]) raw.rotateY(TURN[f]);
     for (const [id, wide, tall] of uses) {
       let g = fit(raw.clone(), wide, tall); const name = id.replace(/^house\d+$|\d$/, ''), k = f === 'temple' ? new Kit().roof(2.95, .84, 3.5, 0, 3.1, -.25, undefined, 1).box(4.32, .265, 4.3, 0, 0, -.17, '#a99a80|stone').box(3.82, .555, 3.75, 0, 0, -.2, '#a99a80|stone').box(3.2, .7, 3.1, 0, 0, -.22, '#a99a80|stone') : extra(name, wide); // tiles over the rough roof, and stone where the steps have gaps
+      if (f === 'foodshop') drop(g, (x, y, z) => z > .56 && y > .085 && y < 1.25); // the shared awning and baskets make way for each shop's own
       if (f === 'farmhouse') g.translate(-.98, .04, -1.18);
       if (k) g = join(g, k.done());
       g.computeBoundingSphere(); g.userData = g.groups.length ? { skin: [skin, mat], old: [old, dull] } : { skin, old }; geos[id] = g;

@@ -80,5 +80,6 @@ G.newGame('fields', 1); G.S.money = 90000; G.place('town', 38, 38); B('shack', 3
 G.newGame('fields', 0); G.S.money = 90000; G.place('town', 38, 38); B('warehouse'); B('flax', 4); B('cabinet');
 { const c = G.blds().find(b => b.type === 'cabinet'); c.pri = 1; for (let i = 0; i < 15; i++) G.tick(.1); assert.equal(G.workers(c).length, 1, 'priority'); assert(!G.blocked(c) && G.blds().some(b => !G.staffed(b)));
   for (let k = 0; k < c.s; k++) for (const [x, y] of [[c.x + k, c.y - 1], [c.x + k, c.y + c.s], [c.x - 1, c.y + k], [c.x + c.s, c.y + k]]) G.place('wall', x, y); // a neighbour may already fill the tile
-  months(6); assert(G.blocked(c) && G.shortages().some(s => s.k === 'path'), 'enclosed'); for (const b of G.blds()) if (b.type === 'wall') G.destroy(b); assert(!G.blocked(c), 'reopened'); }
+  months(6); assert(G.blocked(c) && G.shortages().some(s => s.k === 'path'), 'enclosed'); for (const b of G.blds()) if (b.type === 'wall') G.destroy(b); assert(!G.blocked(c), 'reopened');
+  G.destroy(G.S.b[G.S.town]); G.blocked(c); G.shortages(); assert(G.S.lost, 'the open panel survives the fall of the city'); }
 console.log('everything passed');

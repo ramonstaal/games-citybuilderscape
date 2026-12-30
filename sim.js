@@ -104,7 +104,7 @@ function access(b) {
 const fieldTo = b => field(b.id, access(b));
 function dist(a, b) { const f = fieldTo(b); let d = 1e9; for (const i of access(a)) d = min(d, f[i]); return d; }
 // No way from the Town Center, and nobody got in lately (a settlement of its own across the water does work).
-export const blocked = b => { const f = fieldTo(TOWN()); return !(S.time - b.in < MONTH * 4) && !access(b).some(i => f[i] < 1e9); };
+export const blocked = b => { if (!TOWN()) return false; const f = fieldTo(TOWN()); return !(S.time - b.in < MONTH * 4) && !access(b).some(i => f[i] < 1e9); };
 function step(o, f, sp, dt, foe) { // move o downhill on f; true on arrival
   let m = sp * dt;
   while (m > 0) {
