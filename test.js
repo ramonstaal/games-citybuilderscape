@@ -70,4 +70,10 @@ G.newGame('mediolanum', 1); G.S.money = 90000; G.place('town', 38, 38); B('wareh
 { let seen = 0, met = 0; for (let i = 0; i < 100; i++) { for (const b of G.blds()) { if (b.type === 'warehouse') b.stock.sword = 40; if (b.type === 'granary') b.stock.meat = 60; }
   for (let k = 0; k < MONTH; k++) { if (G.S.foes.length) { seen = 1; for (const c of G.blds().find(b => b.type === 'fort')?.coh || []) G.order(c, G.S.foes[0].x, G.S.foes[0].y); } else if (seen) met = 1; for (let j = 0; j < 10; j++) G.tick(.1); } }
   console.log('invasion seen', seen, 'beaten', met, 'lost', G.S.lost); assert(seen && met && !G.S.lost); }
+// Sixth: shortages are reported while they last, and only then.
+G.newGame('fields', 1); G.S.money = 90000; G.place('town', 38, 38); B('shack', 3); B('butcher'); B('warehouse'); B('granary'); months(9);
+{ const keys = () => G.shortages().map(s => s.k); for (const k of ['home:water', 'work:goat']) assert(keys().includes(k), k + ' not in ' + keys()); assert(G.S.log.some(l => tr(l.text).includes('water')), 'no warning');
+  B('well'); B('goat', 2); months(8); for (const k of ['home:water', 'work:goat']) assert(!keys().includes(k), k + ' still reported');
+  const g = G.blds().find(b => b.type === 'granary'); for (const b of G.blds()) if (b.type === 'goat' || b.type === 'butcher') { b.off = 1; b.stock = {}; } const seen = new Set(); g.stock = { bread: 12 }; for (let i = 0; i < 24; i++) { months(1); G.shortages().forEach(s => seen.add(s.k + ' ' + tr(s.text))); } console.log([...seen]); assert([...seen].some(s => /food Food: gone/.test(s)) && [...seen].some(s => /No food/.test(s)), 'food');
+  G.S.money = 30; G.S.wages = 10; months(1); G.S.money = 1; G.touch(); assert(keys().includes('money'), 'money'); }
 console.log('everything passed');

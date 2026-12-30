@@ -315,6 +315,7 @@ function labour(a, b) {
 function fetch(a, b, g, n, anywhere) {
   let best = null, bd = 1e8;
   for (const s of blds()) { const d = DEF[s.type]; if (s === b || !(d.out === g || d.store) || (s.stock[g] || 0) < 1 || !anywhere && far(b, s) > radius()) continue; const k = dist(b, s); if (k < bd) { bd = k; best = s; } }
+  if (best) b.lack = null; else if (b.lack?.g !== g) b.lack = { g, t: S.time }; // since when, for the shortage list
   if (!best) { b.why = msg('Needs {x|low} within reach', { x: GOODS[g].n }); a.t = 2; return; }
   go(a, best, 'pick', { g, n });
 }
@@ -422,6 +423,8 @@ function monthly() {
   for (const b of blds()) if (b.send && S.b[b.send.to]) { const o = S.b[b.send.to]; let n = 20; for (const g in b.stock) { const k = min(n, b.stock[g] - b.send.keep, roomIn(o, g)); if (k > 0 && !o.block?.[g]) { b.stock[g] -= k; put(o, g, k); n -= k; } } }
   // forts recruit: one weapon, one soldier
   for (const b of blds()) if (b.type === 'fort' && !b.trip) for (const c of b.coh) if (c.n < 25) c.n += floor(takeStore(c.t, min(8, 25 - ceil(c.n))));
+  S.stk = [...(S.stk || []), Object.fromEntries(Object.keys(GOODS).map(g => [g, total(g)]).filter(([, n]) => n > 0))].slice(-4);
+  const w = S.warned ||= {}, s = shortages().find(s => !(m - w[s.k] < 12)); if (s) { w[s.k] = m; say(s.text, 'bad', ...(s.b ? mid(S.b[s.b]) : [])); } // one a month, each at most once a year
   senate(m); hazards(m, M); war(m, M);
   if (S.money < 0) { if (S.loans > 0) { S.loans--; led('Senate loan', S.loan); say(msg('The Senate grants a loan of {n} d. {left} left.', { n: S.loan, left: S.loans }), 'bad'); } else { S.lost = 1; say(msg('The treasury is empty and the Senate will lend no more.'), 'bad'); } }
 }
@@ -519,6 +522,36 @@ function tickVenue(b, mo) {
   if (miss.length) { const [a, c] = miss.map(g => msg('{n} {x|low}', { n: need[g], x: GOODS[g].n })); b.why = c ? msg('Waiting for {a} and {b}', { a, b: c }) : msg('Waiting for {a}', { a }); return; }
   for (const g in need) takeMade(g, need[g]);
   b.why = ''; b.on = 5; S.freq[d.venue] = (S.freq[d.venue] || 0) + 1; if (d.venue === 'arena') S.seen[key] = month(); if (d.venue === 'race') S.cnt.race++;
+}
+
+// ---------- shortages: what is missing or running out, most urgent first ----------
+const allowed = d => !d.wonder && !MISSIONS[S.mission].no?.includes(d.id), source = f => Object.values(DEF).filter(d => allowed(d) && f(d)).map(d => d.id).slice(0, 3);
+const madeBy = g => source(d => d.out === g), servedBy = n => n === 'piped' ? ['cistern'] : NEEDS[n].g ? madeBy(NEEDS[n].g) : source(d => d.need === n || d.need2 === n);
+const gone = (x, n) => n <= 1 ? msg('{x}: gone within a month', { x }) : msg('{x}: gone in about {n} months', { x, n: ceil(n) });
+let short = [], shortAt = '';
+export function shortages() { // [{ k: key, text, why, from: buildings that supply it, b: building to look at }]
+  const key = floor(S.time / 3) + ':' + ver; if (key === shortAt) return short; shortAt = key;
+  const r = [], all = blds(), homes = all.filter(b => b.type === 'house' && b.own), add = (k, text, o) => r.push({ k, text, ...o }), stk = S.stk || [];
+  const left = f => { const v = stk.map(f); return v.length > 3 && v.every((n, i) => !i || n < v[i - 1]) ? v[3] / ((v[0] - v[3]) / 3) : 1e9; }; // months until empty, when it fell three months running
+  const food = left(o => EDIBLE.reduce((n, g) => n + (o[g] || 0), 0));
+  if (S.hungry) add('food', msg('No food in the granaries'), { from: servedBy('meat') }); else if (food <= 6) add('food', gone(msg('Food'), food), { from: servedBy('meat') });
+  const net = Object.entries(S.last).reduce((n, [k, v]) => n + (/Construction|Research|Trade routes|Senate loan/.test(k) ? 0 : v), 0); // running costs only
+  if (net < 0 && S.money < -net * 6) add('money', gone(msg('Treasury'), max(0, S.money) / -net), { why: msg('Running costs are higher than income') });
+  // homes that miss something they need to stay as they are, and cannot get it
+  const lack = {}; for (const h of homes) for (const n of h.l === 1 ? wants(h) : HOUSES.slice(1, h.l).flatMap(o => o.needs)) if ((h.m[n] || 0) < 25) { const { why } = supplier(h, n); if (why) (lack[n] ||= { n: 0, b: h.id, why }).n++; }
+  for (const [n, o] of Object.entries(lack).sort((a, b) => b[1].n - a[1].n)) { const x = NEEDS[n].n; add('home:' + (NEEDS[n].g || n), o.n > 1 ? msg('{n} homes lack {x|low}', { n: o.n, x }) : msg('1 home lacks {x|low}', { x }), { b: o.b, why: o.why, from: servedBy(n) }); }
+  // workshops that have waited two months for a material
+  const idle = {}; for (const b of all) if (b.lack && !b.off && !(b.got >= 1e6) && S.time - b.lack.t > MONTH * 2 && staffed(b)) (idle[b.lack.g] ||= []).push(b);
+  for (const [g, l] of Object.entries(idle)) { const x = GOODS[g].n; add('work:' + g, l.length > 1 ? msg('{n} workplaces lack {x|low}', { n: l.length, x }) : msg('{b}: lacks {x|low}', { b: DEF[l[0].type].n, x }), { b: l[0].id, from: madeBy(g) }); }
+  // people
+  const cit = S.a.filter(a => a.k === 'cit'), job = cit.filter(a => a.job), out = job.filter(a => !a.home).length, bare = job.length === cit.length ? all.filter(b => DEF[b.type].w && !b.off && !staffed(b)) : [];
+  if (bare.length) add('staff', bare.length > 1 ? msg('{n} workplaces have no staff', { n: bare.length }) : msg('{b}: no staff', { b: DEF[bare[0].type].n }), { b: bare[0].id, why: msg('Wait for settlers, or close a workplace you can spare') });
+  if (month() >= 6 && out * 2 > job.length) add('house', msg('{n} workers have no home', { n: out * 100 }), { from: ['shack'] });
+  for (const t of ['sword', 'javelin']) { const f = all.find(b => b.type === 'fort' && !b.trip && b.coh.some(c => c.t === t && c.n < 25)); if (f && total(t) < 1) add('arms:' + t, msg('Fort: waiting for {x|low}', { x: GOODS[t].n }), { b: f.id, from: madeBy(t) }); }
+  // stored goods that homes or workshops use and that keep falling
+  const used = new Set([...homes.flatMap(h => wants(h).map(n => NEEDS[n].g)), ...all.flatMap(b => Object.keys(DEF[b.type].in || {}))]);
+  for (const g of used) if (g && total(g) > 0 && !lack[g] && !idle[g]) { const n = left(o => o[g] || 0); if (n <= 4) add('low:' + g, gone(GOODS[g].n, n), { from: madeBy(g) }); }
+  return short = r;
 }
 
 // ---------- goals ----------

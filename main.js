@@ -40,8 +40,12 @@ function about(d) {
   if (d.wonder) p.push(tr('Wonder. Workers bring {n} stone from a warehouse.', { n: d.wonder })); if (d.w) p.push(d.w > 1 ? tr('{n} workers.', { n: d.w }) : tr('1 worker.')); return p.filter(Boolean).join(' ');
 }
 function goals() {
-  const S = G.S, M = MISSIONS[S.mission], st = M.stages[S.stage]; $('goals').hidden = !st; if (!st) return;
-  set('goals', `<b>${tr(M.n)}</b>${M.stages.length > 1 ? ` <span class="dim">${tr('Stage {n} of {m}', { n: S.stage + 1, m: M.stages.length })}</span>` : ''}` + st.map(g => { const v = G.goalNow(g), p = min(1, max(0, v / g[1])); return `<div class="g"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#4a1510" stroke-width="5"/><circle cx="12" cy="12" r="9" fill="none" stroke="${p >= 1 ? '#8fbf5f' : '#c98f3a'}" stroke-width="5" stroke-dasharray="${p * 56.6} 99" transform="rotate(-90 12 12)"/></svg><span>${tr(G.goalText(g))}<br><span class="dim">${tr('{n} now', { n: floor(v) })}</span></span></div>`; }).join('') + (M.limit && !S.stage ? `<span class="dim">${tr('{n} months left', { n: M.limit - G.month() })}</span>` : '') + tasks());
+  const S = G.S, M = MISSIONS[S.mission], st = M.stages[S.stage]; $('goals').hidden = !st && !G.shortages().length;
+  set('goals', (!st ? '' : `<b>${tr(M.n)}</b>${M.stages.length > 1 ? ` <span class="dim">${tr('Stage {n} of {m}', { n: S.stage + 1, m: M.stages.length })}</span>` : ''}` + st.map(g => { const v = G.goalNow(g), p = min(1, max(0, v / g[1])); return `<div class="g"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#4a1510" stroke-width="5"/><circle cx="12" cy="12" r="9" fill="none" stroke="${p >= 1 ? '#8fbf5f' : '#c98f3a'}" stroke-width="5" stroke-dasharray="${p * 56.6} 99" transform="rotate(-90 12 12)"/></svg><span>${tr(G.goalText(g))}<br><span class="dim">${tr('{n} now', { n: floor(v) })}</span></span></div>`; }).join('') + (M.limit && !S.stage ? `<span class="dim">${tr('{n} months left', { n: M.limit - G.month() })}</span>` : '') + tasks()) + scarce());
+}
+function scarce() { // what is missing or running out; a click shows where
+  const l = G.shortages(), n = guiding() ? 2 : 4; if (!l.length) return '';
+  return `<div class="short"><h3>${tr('Shortages')}</h3>` + l.slice(0, n).map(s => btn(`${tr(s.text)}<small>${[s.why && tr(s.why), s.from?.length && tr('Comes from: {list}', { list: s.from.map(id => tr(DEF[id].n)).join(', ') })].filter(Boolean).join('. ')}</small>`, 'look:' + (s.b || ''), s.b ? '' : 'disabled')).join('') + (l.length > n ? `<p class="dim">${tr('And {n} more', { n: l.length - n })}</p>` : '') + '</div>';
 }
 // ---------- guide for new players: S.gd is the step, S.gl the tasks already met ----------
 const guiding = () => G.S?.gd >= 0 && !G.S.won && !G.S.lost && G.S.gd < STEPS.length;
@@ -155,6 +159,7 @@ const A = {
   save: () => { const ok = keep(0); A.resume(); toast(ok ? tr('City saved.') : tr('This browser has no room for another save. Delete an old city from the menu.'), ok ? 'good' : 'bad'); },
   load: (...k) => { const j = read(k.join(':')); if (!j) return; G.load(j); diff = G.S.diff; begin(); },
   pause: () => paused = !paused, speed: v => { speed = +v; paused = false; }, cat: k => { cat = cat === k ? null : k; }, tool: id => setTool(tool?.id === id ? null : { id }),
+  look: id => { const b = B(id); if (!b) return; setTool(null); dlg = null; sel = { b: b.id }; [V.view.x, V.view.z] = G.mid(b); },
   dlg: k => dlg = dlg === k ? null : k, close: () => dlg = null, tech: n => G.research(n), city: k => cityPick = k, open: () => G.openRoute(cityPick), troad: () => G.tradeRoad(cityPick), 'send!': () => G.sendRequest(),
   up: id => setTool({ id: 'house', h: B(id) }), move: id => { const h = B(id); setTool({ id: 'house', h, mv: 1 }); }, raze: id => { G.destroy(B(id)); sel = null; }, off: id => B(id).off = !B(id).off, sel: id => sel = { b: +id }, job: i => jobFor = +i,
   block: (id, g) => { const b = B(id); b.block ||= {}; b.block[g] = b.block[g] ? 0 : 1; }, send: id => sendFor = +id, unsend: id => B(id).send = null,
