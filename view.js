@@ -1,9 +1,11 @@
-// Rendering only: reads S, never changes it. Every model is built from primitives.
+// Rendering only: reads S, never changes it. Models are built from primitives, except those that folk.js and models.js load.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N, DEF, HOUSES, GOODS } from './data.js';
 import * as G from './sim.js';
 import * as K from './skin.js';
+import * as Folk from './folk.js';
+import * as Models from './models.js';
 
 const C = { plaster: '#e6d3b1', ochre: '#d3a55c', red: '#a8452f', tile: '#b85c3c', tile2: '#9d4a31', thatch: '#b89a5c', wood: '#7a573a', dark: '#46342a', stone: '#bdb4a2', marble: '#efe9dc', gold: '#d8a73a', green: '#5f7f3a', deep: '#3f5f34', water: '#4a98a0', soil: '#8a6a43', sand: '#d8c08c' };
 const { PI, sin, cos, max, min, hypot, floor, round } = Math;
@@ -101,7 +103,7 @@ function model(id, l) {
   if (/^stat/.test(id)) return statue(k, [1, 1.25, 1.9][id[4] - 1]); if (d.kind === 'fountain') return fountain(k, s); if (/^gard/.test(id)) return garden(k, s); if (d.god) return temple(k, s, s > 4);
   if (d.cat === 'com' && id !== 'barber' && id !== 'mill') return shop(k, GC[d.out] || C.red, d.hot || id === 'press');
   switch (id) {
-    case 'town': return hall(k.box(4.8, .2, 4.8, 0, 0, 0, C.stone).box(4, 1.7, 2.4, 0, .2, -.8, C.marble).box(4.04, .35, 2.44, 0, .2, -.8, C.red), .5, C.red).roof(4.4, .9, 2.8, 0, 1.9, -.8).box(1, 3.2, 1, -1.4, .2, -.9, C.plaster).pyr(1.3, .7, -1.4, 3.4, -.9).cols(3.6, .01, 1.2, .2, 6, 2).box(4, .15, 1.1, 0, 1.4, .1, C.tile2).box(.5, .5, .5, 1.3, .2, 1.6, C.stone).cyl(.12, .8, 1.3, .7, 1.6, C.gold);
+    case 'town': return hall(k.box(4.8, .2, 4.8, 0, 0, 0, C.stone).box(4, 1.7, 2.4, 0, .2, -.8, C.marble).box(4.04, .35, 2.44, 0, .2, -.8, C.red), .5, C.red).roof(4.4, .9, 2.8, 0, 1.9, -.8).box(1, 3.2, 1, -1.4, .2, -.9, C.plaster).pyr(1.3, .7, -1.4, 3.4, -.9).cols(3.6, .01, 1.2, .2, 6, 2).box(4, .15, 1.1, 0, 1.4, .1, C.tile2).box(.5, .5, .5, 1.3, .2, 1.6, C.stone).cyl(.13, .5, 1.3, .7, 1.6, C.gold, .08).box(.24, .07, .1, 1.3, 1.16, 1.6, C.gold).ball(.075, 1.3, 1.3, 1.6, C.gold).box(.025, .75, .025, 1.44, .7, 1.66, C.gold);
     case 'road': return k.box(1, .08, 1, 0, 0, 0, '#a3957d|cobble');
     case 'bridge': return k.box(1, .2, 1, 0, .3, 0, C.stone).box(1, .25, .1, 0, .5, .45, C.marble).box(1, .25, .1, 0, .5, -.45, C.marble).box(.3, .4, .9, 0, 0, 0, C.stone);
     case 'aqueduct': return k.box(1, .3, .4, 0, 1.5, 0, C.ochre).box(1, .05, .2, 0, 1.8, 0, C.water).box(.28, 1.5, .36, -.4, 0, 0, C.stone).box(.28, 1.5, .36, .4, 0, 0, C.stone).box(1, .2, .36, 0, 1.3, 0, C.stone);
@@ -162,11 +164,8 @@ export async function init(canvas) {
   ring = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#8fd06a', transparent: true, opacity: .8, depthWrite: false })); ring.visible = false; scene.add(ring);
   ghost = new THREE.Mesh(geo('well'), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: .75 })); ghost.visible = false; scene.add(ghost);
   line = pool(new THREE.BoxGeometry(.94, .12, .94), new THREE.MeshBasicMaterial({ transparent: true, opacity: .65 }), 200);
-  const k = () => new Kit();
-  inst.body = pool(k().cyl(.125, .16, 0, .15, 0, '#fff', .09, 9).cyl(.092, .15, 0, .29, 0, '#fff', .07, 9).done(), mat, 2400, 1);
-  const folk = k(), flesh = '#c08a63'; for (const a of [-1, 1]) folk.box(.05, .18, .055, a * .05, 0, 0, flesh).box(.04, .2, .045, a * .115, .22, 0, flesh); folk.ball(.072, 0, .5, 0, flesh).add(new THREE.IcosahedronGeometry(.08, 1).scale(1, .8, 1), 0, .525, -.015, '#4a3224');
-  const fg = folk.done(), fp = fg.attributes.position, limb = new Float32Array(fp.count * 2); for (let i = 0; i < fp.count; i++) { const x = fp.getX(i), y = fp.getY(i), a = Math.sign(x); if (y < .19) limb.set([a, .2], i * 2); else if (Math.abs(x) > .09 && y < .43) limb.set([-a, .42], i * 2); } fg.setAttribute('limb', new THREE.BufferAttribute(limb, 2));
-  inst.head = pool(fg, K.walker(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })), 2400, 1); inst.load = pool(new THREE.BoxGeometry(.17, .14, .17).translate(0, .3, .17), new THREE.MeshStandardMaterial(), 1200);
+  kin = Folk.figures(Kit); await Promise.all([Folk.load(kin), Models.load(geos, Kit, mat, dull)]); flesh = Folk.material(); for (const n in kin) crowd[n] = people(n, 1000);
+  inst.load = pool(new THREE.BoxGeometry(.17, .14, .17).translate(0, .3, .17), new THREE.MeshStandardMaterial(), 1200);
   inst.mark = pool(new THREE.ConeGeometry(.3, .6, 4).rotateX(PI), new THREE.MeshBasicMaterial(), 300); inst.fire = pool(new THREE.ConeGeometry(.35, 1.1, 6).translate(0, .5, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: .85 }), 300);
   const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = cv.getContext('2d'), px = g.createImageData(64, 64), edge = v => { v = min(1, min(v, 63 - v) / 15); return v * v * (3 - 2 * v); }; for (let i = 0; i < 4096; i++) px.data[i * 4 + 3] = 255 * edge(i % 64) * edge(i >> 6); g.putImageData(px, 0, 0);
   inst.foot = pool(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#2a2012', map: new THREE.CanvasTexture(cv), transparent: true, opacity: .5, depthWrite: false }), 4000); // soft shadow where a building meets the ground
@@ -176,7 +175,7 @@ function size() { R.setSize(innerWidth, innerHeight, false); cam.aspect = innerW
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), W = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), COL = new THREE.Color();
 function pool(g, m, n, shadow) { const o = new THREE.InstancedMesh(g, m, n); o.count = 0; o.cap = n; o.frustumCulled = false; o.castShadow = !!shadow; o.setColorAt(0, COL.set('#fff')); scene.add(o); return o; }
 function put(o, x, y, z, ry, s, c, sy = s) { if (o.count >= o.cap) return; Q.setFromAxisAngle(Y, ry); o.setMatrixAt(o.count, M4.compose(V.set(x, y, z), Q, W.set(s, sy, s))); if (c) o.setColorAt(o.count, COL.set(c)); o.count++; }
-const flush = o => { o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true; };
+const flush = o => { for (const a of [o.instanceMatrix, o.instanceColor, o.geometry.attributes.look]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, o.count * a.itemSize); a.needsUpdate = true; } }; // upload only what is in use
 
 const PAD = 45, SPAN = N + PAD * 2, LEVEL = .2, bed = v => { v = max(0, min(1, (v - .4) / .5)); return .9 * v * v * (3 - 2 * v); };
 function buildLand() {
@@ -215,49 +214,68 @@ function rebuild() {
     else if (S.t[i] === 0 && h > .985) tr.push([x, 0, y, h * 50, .7 + (h - .985) * 30, GREEN[i % 4]]);
     if (S.t[i] === 0 && S.fert[i] > .3) for (let q = 0; q < 2; q++) { const u = hsh(i * 3 + q + 5e4), v = hsh(i * 3 + q + 9e4); if (u * .9 + .2 < S.fert[i]) tufts.push([x + u - .5, 0, y + v - .5, v * 6, .6 + u * .6, u > .4 ? '#8aa04a' : '#a3a552']); }
   }
-  layer('road', geo('road'), roads); layer('bridge', geo('bridge'), br); layer('aq', geo('aqueduct'), aq); layer('tree', geo('tree1'), tr); layer('tuft', geos.tuft ||= blades(), tufts, false, turf); layer('cyp', geos.cyp ||= new Kit().cypress(0, 0, 1.4).done(), cy);
-  ['stone', 'iron', 'marble'].forEach((k, i) => layer('rock' + i, geos['k' + k] ||= new Kit().box(.5, .4, .45, 0, 0, 0, GC[k] + '|sand', .4).box(.3, .25, .3, .3, 0, .25, GC[k] + '|sand', 1).done(), rocks[i]));
+  layer('road', geo('road'), roads); layer('bridge', geo('bridge'), br); layer('aq', geo('aqueduct'), aq); layer('tree', geo('tree1'), tr); layer('tuft', geos.tuft ||= blades(), tufts, false, turf); layer('cyp', cyp(), cy);
+  ['stone', 'iron', 'marble'].forEach((k, i) => layer('rock' + i, boulder(k), rocks[i]));
 }
+const cyp = () => geos.cyp ||= new Kit().cypress(0, 0, 1.4).done(), boulder = k => geos['k' + k] ||= new Kit().box(.5, .4, .45, 0, 0, 0, GC[k] + '|sand', .4).box(.3, .25, .3, .3, 0, .25, GC[k] + '|sand', 1).done();
 const topOf = b => b.over ? 1.75 : 0;
 function buildings() {
   const S = G.S;
   for (const b of Object.values(S.b)) {
     const d = DEF[b.type], prog = d.wonder && b.got < 1e6 ? min(1, .06 + (b.got + b.prog / 2) / d.wonder / 2) : 1, key = [b.type, b.l, b.x, b.y, b.rot, b.top ? 1 : 0, b.s, prog.toFixed(2), b.dil ? 1 : 0].join(); let m = meshes.get(b.id);
-    if (m?.key === key) continue; if (m) bg.remove(m);
-    m = new THREE.Mesh(b.type === 'rubble' ? rubble(b.s) : geo(b.type, b.l || 0), b.dil ? dull : mat); m.key = key; m.bid = b.id; m.castShadow = m.receiveShadow = true; const [x, z] = G.mid(b); m.position.set(x, topOf(b), z); m.rotation.y = -(b.rot || 0) * PI / 2; m.scale.y = prog; if (b.type === 'aqueduct') m.visible = false; bg.add(m); meshes.set(b.id, m);
+    if (m?.key === key) continue; if (m) bg.remove(m); const g = b.type === 'rubble' ? rubble(b.s) : geo(b.type, b.l || 0);
+    m = new THREE.Mesh(g, b.dil ? g.userData.old || dull : g.userData.skin || mat); m.key = key; m.bid = b.id; m.castShadow = m.receiveShadow = true; const [x, z] = G.mid(b); m.position.set(x, topOf(b), z); m.rotation.y = -(b.rot || 0) * PI / 2; m.scale.y = prog; if (b.type === 'aqueduct') m.visible = false; bg.add(m); meshes.set(b.id, m);
   }
   for (const [id, m] of meshes) if (!S.b[id]) { bg.remove(m); meshes.delete(id); }
 }
+// ---------- people ----------
+let kin, flesh; const crowd = {}, frac = v => v - floor(v);
+function people(n, cap, to = scene) { const g = new THREE.BufferGeometry(); for (const k in kin[n].attributes) g.setAttribute(k, kin[n].attributes[k]); g.setIndex(kin[n].index); g.setAttribute('look', new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3)); const { skin, shade } = kin[n].userData, o = pool(g, skin || flesh, cap, 1); if (skin) { o.posed = true; o.customDepthMaterial = shade; } o.young = !/elder|worker|bearded|veiled/.test(n); if (to !== scene) to.add(o); return o; }
+function person(o, x, y, z, r, s, c, i, row = 0) { if (o.count >= o.cap) return; if (o.posed) { o.geometry.attributes.look.setXYZ(o.count, row, 0, 0); return put(o, x, y, z, r, s, c === IDLE ? '#c4bdb2' : SHADE[i % SHADE.length]); } o.geometry.attributes.look.setXYZ(o.count, frac(i * .6180), frac(i * .7549 + .3) * (o.young ? .83 : 1), frac(i * .5698 + .1)); put(o, x, y, z, r, s, c); }
+const IDLE = '#b3aa9a', SHADE = ['#ffffff', '#f1e9de', '#e4dacd', '#fff3e4'], gait = new WeakMap(); // modelled people have painted clothes, so they only vary a little in tone
+function stride(a, x, z, dt) { // which step of the walk someone is in, from the ground they have covered
+  let w = gait.get(a); if (!w) gait.set(a, w = { x, z, d: a.i * .37, v: 0 }); const m = Math.hypot(x - w.x, z - w.z); w.x = x; w.z = z; if (m < 1) w.d += m; if (dt > 0) w.v += (m / dt - w.v) * min(1, dt * 8);
+  return w.v > .06 ? 1 + floor(frac(w.d) * Folk.STEPS) : 0;
+}
+function outfit(a, job) { // clothes follow age, sex and trade
+  if (a.k === 'child') return a.i % 2 ? 'girl' : 'boy'; if (a.k === 'wife') return ['matron', 'maiden', 'veiled'][a.i % 3]; if (a.k === 'slave') return 'slave';
+  const d = job && DEF[job.type]; if (d) { if (d.farm || d.on || d.shore) return a.i % 3 ? 'worker' : 'slave'; if (d.god || /school|library|senate|doctor|hospital|actors|market/.test(d.id)) return 'elder'; }
+  return ['chiton', 'bearded', 'chiton', 'elder'][a.i % 4];
+}
 const dull = K.surface(mat.clone()); dull.color.set('#9a8f80');
-const TUNIC = { cit: ['#efe4cc', '#d9b777', '#b9694a', '#87a0a0'], wife: ['#a8415a', '#6b7fa8', '#d08f3c'], child: ['#e8c45a', '#9db56a'], slave: ['#8c7358'] };
+const TUNIC = { cit: ['#f1e8d4', '#d9b777', '#b9694a', '#87a0a0', '#e6dcc0', '#93a066'], wife: ['#b8505f', '#7d92bd', '#dca04a', '#f1e8d4', '#8fae9a', '#a77a9c'], child: ['#ecc960', '#a9c07a', '#e3a07c', '#a5c0cc'], slave: ['#9a8060', '#8c7358'] };
 export function frame(dt, sel) {
   const S = G.S; K.tick(time += dt);
   if (S && S !== game) { game = S; for (const m of meshes.values()) bg.remove(m); meshes.clear(); buildLand(); seenVer = -1; }
   if (S) {
     if (seenVer !== G.ver) { seenVer = G.ver; rebuild(); } buildings();
-    const { body, head, load, mark, fire, foot } = inst; for (const o of [body, head, load, mark, fire, foot]) o.count = 0;
-    const man = (x, y, z, r, s, c) => { put(body, x, y, z, r, s, c); put(head, x, y, z, r, s); };
+    const { load, mark, fire, foot } = inst, live = [load, mark, fire, foot, ...Object.values(crowd)]; for (const o of live) o.count = 0;
     for (const a of S.a) {
       const b = S.b[a.at], busy = b && a.job === b.id && (DEF[b.type].farm || DEF[b.type].on || DEF[b.type].walk); if (b && !busy && !a.to) continue;
       const s = a.k === 'child' ? .85 : 1.2; let x = a.x, z = a.y; if (busy && !a.to) { x += sin(time * .3 + a.i * 2) * 1.3; z += cos(time * .23 + a.i) * 1.2; } else { x += sin(a.i * 7) * .22; z += cos(a.i * 5) * .22; }
-      const yy = (S.road[G.at(round(a.x), round(a.y))] && [1, 2].includes(S.t[G.at(round(a.x), round(a.y))]) ? .5 : .05) + (a.to ? Math.abs(sin(time * 9 + a.i)) * .05 : 0);
-      man(x, yy, z, a.r || 0, s, a.k === 'cit' && !a.job ? '#a39b8d' : TUNIC[a.k][a.i % TUNIC[a.k].length]); if (a.carry) put(load, x, yy + .1, z, a.r || 0, 1.3, GC[a.carry.g] || C.wood);
+      const o = crowd[outfit(a, S.b[a.job])], yy = (S.road[G.at(round(a.x), round(a.y))] && [1, 2].includes(S.t[G.at(round(a.x), round(a.y))]) ? .5 : .05) + (a.to && !o.posed ? Math.abs(sin(time * 9 + a.i)) * .05 : 0);
+      person(o, x, yy, z, a.r || 0, s, a.k === 'cit' && !a.job ? IDLE : TUNIC[a.k][a.i % TUNIC[a.k].length], a.i, stride(a, x, z, dt)); if (a.carry) put(load, x, yy + .1, z, a.r || 0, 1.3, GC[a.carry.g] || C.wood);
     }
-    const troop = (q, n, x, z, c, cs) => { const m = Math.ceil(n), w = q.form === 'turtle' ? 4 : 7; for (let i = 0; i < m; i++) { const px = x + (i % w - w / 2) * .33, pz = z + (floor(i / w) - 1) * .33; man(px, .05, pz, q.r || 0, 1.15, c); put(load, px, .1, pz, q.r || 0, 1.5, cs); } };
+    const troop = (q, n, x, z, c, cs) => { const m = Math.ceil(n), w = q.form === 'turtle' ? 4 : 7; for (let i = 0; i < m; i++) { const px = x + (i % w - w / 2) * .33, pz = z + (floor(i / w) - 1) * .33; person(crowd.hoplite, px, .05, pz, q.r || 0, 1.15, c, i); put(load, px, .1, pz, q.r || 0, 1.5, cs); } };
     for (const b of Object.values(S.b)) {
       if (b.type === 'fort' && !b.trip) for (const c of b.coh) if (c.n > 0) troop(c, c.n, c.x, c.y, '#a3271f', c.t === 'sword' ? '#c9a13a' : '#d8d2c4');
       const [x, z] = G.mid(b), y = topOf(b) + 3 + sin(time * 4) * .15; if (!b.over && b.type !== 'rubble' && b.type !== 'aqueduct') put(foot, x, .05, z, 0, b.s + .75);
       if (b.ready) put(mark, x, y, z, time, 1, '#6cc24a'); else if (b.crisis) put(mark, x, y, z, time, .8, '#d2362a'); else if (DEF[b.type].w && !(b.got >= 1e6) && !G.staffed(b)) put(mark, x, y, z, time, .6, '#e0b13c');
+      if (!b.burn && Models.FLAMES[b.type]) for (const [fx, fy, fz] of Models.FLAMES[b.type]) { const t = -(b.rot || 0) * PI / 2; put(fire, x + fx * cos(t) + fz * sin(t), fy, z + fz * cos(t) - fx * sin(t), time * 2 + fx, .28, '#f7b03e', .22 + sin(time * 11 + fx * 5) * .05); }
       if (b.burn || b.mob) for (let i = 0; i < 6; i++) put(fire, x + sin(i * 2.4) * b.s * .35, topOf(b) + .6, z + cos(i * 2.4) * b.s * .35, time * 3 + i, 1, b.mob ? '#7a2a2a' : i % 2 ? '#f08a24' : '#f7c93e', 1 + sin(time * 11 + i * 2) * .4);
     }
     for (const e of S.foes) if (e.t === 'wolf') for (let i = 0; i < Math.ceil(e.n); i++) put(load, e.x + i * .5, .1, e.y + i * .3, e.r || 0, 3, '#5b544e'); else troop(e, e.n, e.x, e.y, { Egyptian: '#3a7f86', Carthaginian: '#6a4a8a', Germanic: '#4d6236' }[e.people] || '#444', '#5a4a3a');
     if (sel?.links) for (const [b, c] of sel.links) if (b) { const [x, z] = G.mid(b); put(mark, x, topOf(b) + 3.4, z, 0, 1.2, c); }
-    for (const o of [body, head, load, mark, fire, foot]) flush(o);
+    for (const o of live) flush(o);
   }
   if (!S) view.yaw += dt * .03;
   const v = view; cam.position.set(v.x + sin(v.yaw) * cos(v.pitch) * v.d, sin(v.pitch) * v.d, v.z + cos(v.yaw) * cos(v.pitch) * v.d); cam.lookAt(v.x, 0, v.z); scene.fog.near = v.d + 30; scene.fog.far = v.d * 1.3 + 90;
   const e = max(22, v.d * .85), sc = sun.shadow.camera; if (sc.right !== e) { sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.far = 160; sc.updateProjectionMatrix(); }
   sun.target.position.set(round(v.x), 0, round(v.z)); sun.position.set(round(v.x) - 38, 52, round(v.z) + 24); R.render(scene, cam);
+}
+export function snap() { // a small picture of the city for its save
+  const c = Object.assign(document.createElement('canvas'), { width: 384, height: 216 }), e = R.domElement, w = min(e.width, e.height * 16 / 9), h = w * 9 / 16, hide = [ghost, ring, line, inst.mark], was = hide.map(o => o.visible);
+  hide.forEach(o => o.visible = false); R.render(scene, cam); c.getContext('2d').drawImage(e, (e.width - w) / 2, (e.height - h) / 2, w, h, 0, 0, 384, 216); hide.forEach((o, i) => o.visible = was[i]); return c.toDataURL('image/jpeg', .72);
 }
 // ---------- interaction helpers ----------
 const ray = new THREE.Raycaster(), ground = new THREE.Plane(Y, 0);
@@ -270,6 +288,18 @@ export function setRing(x, z, r, c = '#8fd06a') { ring.visible = r > 0; if (!r) 
 export function thumbs(ids) { // small portraits for the build menu
   const c = document.createElement('canvas'), r = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(132, 104, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.2;
   const s = new THREE.Scene(), l = new THREE.DirectionalLight('#ffe9c6', 3); l.position.set(-3, 6, 5); s.add(l, new THREE.HemisphereLight('#e2ecf2', '#a08a66', 2)); const k = new THREE.PerspectiveCamera(28, 132 / 104, .1, 100), m = new THREE.Mesh(geo('well'), mat); s.add(m); const out = {};
-  for (const id of ids) { m.geometry = geo(id); const b = m.geometry.boundingSphere, q = b.radius * 3.7; k.position.set(b.center.x + q * .5, b.center.y + q * .5, b.center.z + q * .71); k.lookAt(b.center); r.render(s, k); out[id] = c.toDataURL(); }
+  for (const id of ids) { m.geometry = geo(id); m.material = m.geometry.userData.skin || mat; const b = m.geometry.boundingSphere, q = b.radius * 3.7; k.position.set(b.center.x + q * .5, b.center.y + q * .5, b.center.z + q * .71); k.lookAt(b.center); r.render(s, k); out[id] = c.toDataURL(); }
   r.dispose(); r.forceContextLoss(); return out;
+}
+
+export function scenes(list) { // small dioramas for the guide, built from the game's own models
+  const W = 1120, H = 480, r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.08;
+  const lawn = geos.lawn ||= new Kit().box(120, .02, 120, 0, -.02, 0, '#86a04c|grass').done(), env = K.sky(r), out = list.map(([d, ...items]) => {
+    const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(26, W / H, .1, 200), l = new THREE.DirectionalLight('#ffe2b4', 3.3), add = (g, m, x, z, t = 0, k = 1) => { const o = new THREE.Mesh(g, g.userData.skin || m); o.position.set(x, 0, z); o.rotation.y = t * PI / 2; o.scale.setScalar(k); o.castShadow = o.receiveShadow = true; s.add(o); return o; };
+    s.background = new THREE.Color('#c9dbe0'); s.fog = new THREE.Fog('#c9dbe0', d * 2.2, d * 6); s.environment = env; s.environmentIntensity = .55; l.position.set(-9, 13, 9); l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -.0006; l.shadow.normalBias = .04; Object.assign(l.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, far: 50 }); s.add(l, new THREE.HemisphereLight('#dbe8f0', '#9b7f55', .75));
+    add(lawn, mat, 0, 0).castShadow = false; for (let i = 0; i < 70; i++) { const h = frac(i * .618), x = (frac(i * .7549) - .5) * d * 4; add(i % 3 ? geo('tree1') : cyp(), mat, x, -d * (.62 + h * 1.1), i, 1 + h * .6); }
+    items.forEach(([id, x, z, t, lv], i) => { if (kin[id]) { const o = people(id, 1, s); person(o, x, 0, z, (t || i % 4) * PI / 2, id === 'boy' || id === 'girl' ? .85 : 1.2, (/boy|girl/.test(id) ? TUNIC.child : /matron|maiden|veiled/.test(id) ? TUNIC.wife : TUNIC.cit)[i % 4], i * 3 + 1); } else add(id === 'cyp' ? cyp() : id === 'rock' ? boulder('stone') : geo(id, lv || 0), mat, x, z, t || (/tree|cyp|rock/.test(id) ? i * .7 : 0), id === 'rock' ? 1.3 : 1); });
+    c.position.set(d * .22, d * .4, d * 1.08); c.lookAt(0, d * (d > 11 ? .1 : .07), 0); r.render(s, c); l.shadow.map?.dispose(); return r.domElement.toDataURL('image/jpeg', .88);
+  });
+  env.dispose(); r.dispose(); r.forceContextLoss(); return out;
 }

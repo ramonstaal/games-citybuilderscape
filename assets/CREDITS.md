@@ -13,3 +13,7 @@ All textures are from [Poly Haven](https://polyhaven.com), licensed [CC0](https:
 | wood_* | [wood_planks](https://polyhaven.com/a/wood_planks) |
 | grass_* | [sparse_grass](https://polyhaven.com/a/sparse_grass) |
 | sand_* | [coast_sand_01](https://polyhaven.com/a/coast_sand_01) |
+
+# Model credits
+
+The people in `folk/` and the buildings in `built/` were generated with [Meshy](https://www.meshy.ai) from concept images made for this game.

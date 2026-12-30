@@ -2,15 +2,17 @@
 import { N, MONTH, GOODS, CATS, DEF, HOUSES, NEEDS, TREES, TECH, CITIES, MISSIONS, DIFF } from './data.js';
 import * as G from './sim.js';
 import * as V from './view.js';
+import { STEPS, ROMAN } from './guide.js';
+import { store, saves, write, read, remove, adopt } from './saves.js';
+import * as Start from './start.js';
+import * as Town from './town.js';
 
 const $ = id => document.getElementById(id), { min, max, round, floor, abs, sin, cos } = Math;
 const fmt = n => round(n).toLocaleString('en'), sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + abs(n).toFixed(1).replace('.0', ''), gn = g => GOODS[g].n;
 const bar = (v, c = '') => `<span class="bar"><u class="${c}" style="width:${min(100, max(0, v))}%"></u></span>`;
 const row = (a, b, c = '') => `<div class="row"><span>${a}</span><span class="${c}">${b}</span></div>`;
 const btn = (t, a, o = '') => `<button data-a="${a}" ${o}>${t}</button>`;
-const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return 1; } catch { return 0; } } };
-let speed = 1, paused = false, cat = null, tool = null, rot = 0, sel = null, dlg = null, coh = null, jobFor = 0, diff = +(store.get('civ-diff') || 0), cityPick = 'rome', mouse = [0, 0], drag = null, pic = {}, endShown = 0, sendFor = 0;
-const done = () => JSON.parse(store.get('civ-done') || '[]');
+let speed = 1, paused = false, cat = null, tool = null, rot = 0, sel = null, dlg = null, coh = null, jobFor = 0, diff = +(store.get('civ-diff') || 0), cityPick = 'rome', mouse = [0, 0], drag = null, pic = {}, endShown = 0, sendFor = 0, gOpen = false, gDue = 0, gPics = null;
 const set = (id, h) => { const e = typeof id === 'string' ? $(id) : id; if (e.h !== h) { e.h = h; e.innerHTML = h; } };
 
 // ---------- panels ----------
@@ -24,8 +26,8 @@ function top() {
 const rep = { inf: 'town', farm: 'wheat', com: 'tunics', ent: 'amphi', srv: 'jupiter', sec: 'fort', dec: 'fount2' };
 function tray() {
   document.body.classList.toggle('tray', !!cat); $('tray').hidden = !cat;
-  set('cats', Object.entries(CATS).map(([k, n]) => btn(`<img src="${pic[rep[k]]}" alt="">${n}`, 'cat:' + k, `class="${cat === k ? 'on' : ''}"`)).join('') + btn('Delete', 'tool:delete', `class="${tool?.id === 'delete' ? 'on' : ''}"`));
-  if (cat) set('tray', `<h2>${CATS[cat]}</h2>` + Object.values(DEF).filter(d => d.cat === cat).map(d => { const l = G.locked(d.id), c = G.cost(d.id); return `<button data-a="tool:${d.id}" ${l ? 'disabled' : ''} class="${tool?.id === d.id ? 'on' : ''}" title="${l || about(d)}"><img src="${pic[d.id]}" alt="">${d.n}<small class="${!l && c > G.S.money ? 'bad' : ''}">${l || (c ? fmt(c) + ' d' : 'Free')}</small></button>`; }).join(''));
+  set('cats', Object.entries(CATS).map(([k, n]) => btn(`<img src="${pic[rep[k]]}" alt="">${n}`, 'cat:' + k, `class="${cat === k ? 'on' : ''}${todo().some(t => DEF[t.id]?.cat === k) ? ' next' : ''}"`)).join('') + btn('Delete', 'tool:delete', `class="${tool?.id === 'delete' ? 'on' : ''}"`));
+  if (cat) set('tray', `<h2>${CATS[cat]}</h2>` + Object.values(DEF).filter(d => d.cat === cat).map(d => { const l = G.locked(d.id), c = G.cost(d.id); return `<button data-a="tool:${d.id}" ${l ? 'disabled' : ''} class="${tool?.id === d.id ? 'on' : ''}${todo().some(t => t.id === d.id) ? ' next' : ''}" title="${l || about(d)}"><img src="${pic[d.id]}" alt="">${d.n}<small class="${!l && c > G.S.money ? 'bad' : ''}">${l || (c ? fmt(c) + ' d' : 'Free')}</small></button>`; }).join(''));
 }
 function about(d) {
   const p = [d.tip]; if (d.out) p.push(`${d.in ? Object.keys(d.in).map(gn).join(' and ') + ' into ' : 'Produces '}${gn(d.out).toLowerCase()}.`); if (d.store) p.push(`Stores ${d.store === 'g' ? 'food' : 'goods'}. Needs no staff.`); if (d.need) p.push(`Serves ${NEEDS[d.need].n.toLowerCase()}.`);
@@ -33,7 +35,29 @@ function about(d) {
 }
 function goals() {
   const S = G.S, M = MISSIONS[S.mission], st = M.stages[S.stage]; $('goals').hidden = !st; if (!st) return;
-  set('goals', `<b>${M.n}</b>${M.stages.length > 1 ? ` <span class="dim">Stage ${S.stage + 1} of ${M.stages.length}</span>` : ''}` + st.map(g => { const v = G.goalNow(g), p = min(1, max(0, v / g[1])); return `<div class="g"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#4a1510" stroke-width="5"/><circle cx="12" cy="12" r="9" fill="none" stroke="${p >= 1 ? '#8fbf5f' : '#c98f3a'}" stroke-width="5" stroke-dasharray="${p * 56.6} 99" transform="rotate(-90 12 12)"/></svg><span>${G.goalText(g)}<br><span class="dim">${fmt(floor(v))} now</span></span></div>`; }).join('') + (M.limit && !S.stage ? `<span class="dim">${M.limit - G.month()} months left</span>` : ''));
+  set('goals', `<b>${M.n}</b>${M.stages.length > 1 ? ` <span class="dim">Stage ${S.stage + 1} of ${M.stages.length}</span>` : ''}` + st.map(g => { const v = G.goalNow(g), p = min(1, max(0, v / g[1])); return `<div class="g"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#4a1510" stroke-width="5"/><circle cx="12" cy="12" r="9" fill="none" stroke="${p >= 1 ? '#8fbf5f' : '#c98f3a'}" stroke-width="5" stroke-dasharray="${p * 56.6} 99" transform="rotate(-90 12 12)"/></svg><span>${G.goalText(g)}<br><span class="dim">${fmt(floor(v))} now</span></span></div>`; }).join('') + (M.limit && !S.stage ? `<span class="dim">${M.limit - G.month()} months left</span>` : '') + tasks());
+}
+// ---------- guide for new players: S.gd is the step, S.gl the tasks already met ----------
+const guiding = () => G.S?.gd >= 0 && !G.S.won && !G.S.lost && G.S.gd < STEPS.length;
+const todo = () => guiding() ? STEPS[G.S.gd].tasks.filter((t, i) => !G.S.gl[i]) : [];
+const count = t => min(t.n, floor(t.v(sel)));
+const tasks = () => { if (!guiding() || gOpen) return ''; const s = STEPS[G.S.gd]; return `<div class="todo"><div class="row"><h3>${s.h}</h3>${btn('Explain', 'gshow')}</div>` + s.tasks.map((t, i) => { const ok = G.S.gl[i], v = ok ? t.n : count(t), go = t.id || t.go; return `<button class="task${ok ? ' done' : ''}" data-a="ggo:${go || ''}" ${ok || !go ? 'disabled' : ''}><span>${t.t}</span><span>${ok ? 'Done' : t.n > 1 ? `${v} of ${t.n}` : go ? 'Show' : ''}</span></button>`; }).join('') + '</div>'; };
+function guide() {
+  const S = G.S; document.body.classList.toggle('guide', guiding());
+  if (guiding() && !gOpen) {
+    STEPS[S.gd].tasks.forEach((t, i) => { if (!S.gl[i] && count(t) >= t.n) S.gl[i] = 1; });
+    while (STEPS[S.gd].tasks.length && !todo().length) { S.gd++; S.gl = STEPS[S.gd].tasks.map(t => count(t) >= t.n ? 1 : 0); gDue = performance.now() + 1400; } // a moment to see the result first
+    if (gDue && performance.now() > gDue && !drag && !dlg) { gDue = 0; openGuide(); return; }
+  } else if (!guiding()) { gOpen = false; gDue = 0; }
+  $('hud').inert = gOpen; const was = $('guide').hidden; $('guide').hidden = !gOpen; if (!gOpen) return;
+  const i = S.gd, s = STEPS[i]; gPics ||= V.scenes(STEPS.map(s => s.scene));
+  set($('guide').firstElementChild, `<img src="${gPics[i]}" alt=""><div class="say"><div class="row"><h2 id="gh">${s.h}</h2><span class="dim" aria-label="Step ${i + 1} of ${STEPS.length}">${ROMAN[i]} of ${ROMAN[STEPS.length - 1]}</span></div>${s.p.map(p => `<p>${p}</p>`).join('')}<p class="dim tip">${s.tip}</p><div class="btns">${btn(s.b, 'ggo:' + s.go, 'class="on"')}${s.go === 'end' ? '' : btn('Skip the guide', 'gskip', 'class="quiet"')}</div></div>`);
+  if (was) $('guide').querySelector('button').focus({ preventScroll: true });
+}
+function openGuide() { gOpen = true; keys.clear(); setTool(null); }
+function toDeposit(k) { // look at the deposit nearest the town
+  const S = G.S, t = S.b[S.town], c = t ? G.mid(t) : [40, 40], all = S.t.flatMap((v, i) => v === k ? [[i % N, floor(i / N)]] : []), far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]); if (!all.length) return;
+  const n = all.reduce((a, b) => far(b, c) < far(a, c) ? b : a), blob = all.filter(p => far(p, n) < 7); V.view.x = blob.reduce((a, p) => a + p[0], 0) / blob.length; V.view.z = blob.reduce((a, p) => a + p[1], 0) / blob.length; V.view.d = 26;
 }
 function info() {
   const S = G.S, e = $('info'); if (e.contains(document.activeElement) && /SELECT|INPUT/.test(document.activeElement.tagName)) return;
@@ -94,19 +118,34 @@ function dialog() {
   $('dlg').hidden = !dlg; if (!dlg || $('dlg').contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && drag === 'slider') return;
   set($('dlg').firstElementChild, Object.keys(REPORT).map(k => btn(k, 'dlg:' + k, `class="${k === dlg ? 'on' : ''}"`)).join('') + '<i></i>' + btn('Close', 'close')); set('body', REPORT[dlg]());
 }
-function menu(end) {
-  const d = done(), has = !$('hud').hidden && !G.S.lost, save = store.get('civ-save'), m = ([k, o]) => { const l = o.req && !d.includes(o.req); return `<button class="m" data-a="start:${k}" ${l ? 'disabled' : ''}><span>${o.n}<br><small>${l ? `Complete ${MISSIONS[o.req].n} first` : o.text}</small></span><small>${d.includes(k) ? 'Complete' : ''}</small></button>`; }, all = Object.entries(MISSIONS);
-  $('menu').hidden = false; set($('menu').firstElementChild, `<h1>Civitas</h1><p style="font-size:17px;margin-bottom:16px">${end || 'Raise a Roman city from a handful of shacks to palaces.'}</p><div class="btns">${has ? btn(G.S.won ? 'Keep building' : 'Return to city', 'resume', 'class="on"') + btn('Save', 'save') : ''}${save ? btn('Load saved city', 'load') : ''}</div>
-  <h3>Difficulty</h3><div class="btns">${DIFF.map((n, i) => btn(n, 'diff:' + i, `class="${diff === i ? 'on' : ''}"`)).join('')}</div><p class="dim">${['Large loans and wide reach for shops.', 'Smaller loans, shorter reach.', 'Small loans, plus random fires and riots.'][diff]}</p><h3>Campaign</h3>${all.filter(([, o]) => !o.free && !o.mil).map(m).join('')}<h3>Military campaign</h3>${all.filter(([, o]) => o.mil).map(m).join('')}<h3>Free build</h3>${all.filter(([, o]) => o.free).map(m).join('')}
-  <h3>Controls</h3><p class="dim">Drag or WASD to move, wheel to zoom, Q and E or right-drag to turn. R turns a building while placing. P pauses. Keys 1 to 9 pick common buildings, 0 deletes, Esc cancels.</p>`);
+// ---------- start screens ----------
+const playing = () => !$('hud').hidden, info4 = (S, pic) => ({ month: floor(S.time / MONTH), pop: S.a.length * 100, pic });
+const keep = auto => write(G.S, auto, info4(G.S, V.snap()));
+const autosave = () => { if (playing() && G.S.town && !G.S.lost && G.S.time > 3) return keep(1); };
+let modePics = null, menuFocus = '';
+function draw() {
+  const e = $('menu'), key = Start.page().page + Start.page().step, at = e.contains(document.activeElement) && document.activeElement.dataset.a; $('menu').hidden = false; document.body.classList.add('inmenu');
+  set(e, Start.html(diff, playing(), () => modePics ||= V.scenes(Start.SCENES), SEA.map(s => `<polygon points="${pts(s)}" fill="#6fa3a4"/>`).join('') + ISLE.map(s => `<polygon points="${pts(s)}" fill="#c9ae74"/>`).join('')));
+  const same = key === menuFocus && at && e.querySelector(`[data-a="${at}"]:not(:disabled)`); (same || e.querySelector('[aria-pressed=true]:not(.two *), .go, .cont') || e.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true }); if (key !== menuFocus) e.querySelector('.scroll')?.scrollTo(0, 0); if (key.replace(/\d/, '') !== menuFocus.replace(/\d/, '')) e.firstElementChild.classList.add('in'); menuFocus = key; // fade in when a screen opens, not on every choice
 }
+function menu(end = '') { autosave(); menuFocus = ''; Start.go({ page: 'title', end }); draw(); }
+function back() { const p = Start.page(); if (p.page === 'title') { if (playing() && !G.S.lost) A.resume(); } else { Start.go(p.page === 'new' && p.step ? { step: p.step - 1 } : { page: 'title' }); draw(); } }
 // ---------- actions ----------
 const setTool = t => { tool = t; coh = null; jobFor = 0; sendFor = 0; V.setGhost(null); V.setLine([]); if (t) { sel = null; hover(); } else $('hint').hidden = true; refresh(); };
 const B = id => G.S.b[id];
 const A = {
-  menu: () => menu(), resume: () => $('menu').hidden = true, diff: i => { diff = +i; store.set('civ-diff', i); menu(); },
-  start: k => { G.newGame(k, diff); begin(); toast(MISSIONS[k].text); setTool({ id: 'town' }); },
-  save: () => toast(store.set('civ-save', JSON.stringify(G.S)) ? 'City saved.' : 'This browser would not store the save.'), load: () => { G.load(store.get('civ-save')); begin(); },
+  menu: () => menu(), resume: () => { $('menu').hidden = true; document.body.classList.remove('inmenu'); },
+  mpage: p => { if (p === 'new') Start.pickMode('camp'); Start.go({ page: p, step: 0 }); draw(); }, mstep: i => { Start.go({ step: +i }); draw(); }, mback: () => back(), mmode: m => { Start.pickMode(m); draw(); }, mcity: k => { Start.go({ city: k }); draw(); },
+  mdiff: i => { diff = +i; store.set('civ-diff', i); draw(); }, mnext: k => { Start.pickMode(MISSIONS[k].mil ? 'mil' : 'camp'); Start.go({ page: 'new', step: 1, city: k }); draw(); }, mask: (...k) => { Start.go({ ask: k.join(':') }); draw(); }, mdel: (...k) => { remove(k.join(':')); Start.go(saves().length ? {} : { page: 'title' }); draw(); },
+  mstart: k => { G.newGame(k, diff); begin(); toast(MISSIONS[k].text); if (k === 'lavinium' && store.get('civ-guide') !== 'off') { G.S.gd = 0; G.S.gl = []; openGuide(); } else setTool({ id: 'town' }); },
+  mguide: i => { store.set('civ-guide', +i ? 'off' : 'on'); const S = G.S; if (playing() && S.mission === 'lavinium') { if (+i) S.gd = -1; else if (!guiding()) { S.gd = 0; S.gl = []; gDue = 1; } } draw(); },
+  gshow: () => openGuide(), gskip: () => { G.S.gd = -1; gOpen = false; store.set('civ-guide', 'off'); toast('Guide off. Turn it back on from the menu.'); if (!G.S.town) setTool({ id: 'town' }); },
+  ggo: go => {
+    gOpen = false; if (go === 'end') { G.S.gd = -1; store.set('civ-guide', 'off'); } else if (go === 'fast') { speed = 3; paused = false; } else if (go === 'home') { const h = G.blds().find(b => b.type === 'house' && b.own) || G.blds().find(b => b.type === 'house'); if (h) { setTool(null); sel = { b: h.id }; [V.view.x, V.view.z] = G.mid(h); } }
+    else if (DEF[go]) { if (go === 'stone') toDeposit(4); if (go !== 'town') cat = DEF[go].cat; setTool({ id: go }); setTimeout(() => tool && hover(), 60); }
+  },
+  save: () => { const ok = keep(0); A.resume(); toast(ok ? 'City saved.' : 'This browser has no room for another save. Delete an old city from the menu.', ok ? 'good' : 'bad'); },
+  load: (...k) => { const j = read(k.join(':')); if (!j) return; G.load(j); diff = G.S.diff; begin(); },
   pause: () => paused = !paused, speed: v => { speed = +v; paused = false; }, cat: k => { cat = cat === k ? null : k; }, tool: id => setTool(tool?.id === id ? null : { id }),
   dlg: k => dlg = dlg === k ? null : k, close: () => dlg = null, tech: n => G.research(n), city: k => cityPick = k, open: () => G.openRoute(cityPick), troad: () => G.tradeRoad(cityPick), 'send!': () => G.sendRequest(),
   up: id => setTool({ id: 'house', h: B(id) }), move: id => { const h = B(id); setTool({ id: 'house', h, mv: 1 }); }, raze: id => { G.destroy(B(id)); sel = null; }, off: id => B(id).off = !B(id).off, sel: id => sel = { b: +id }, job: i => jobFor = +i,
@@ -116,12 +155,12 @@ const A = {
 };
 const CH = { pol: (k, v) => G.S[k] = +v, lim: (id, v) => B(id).lim = +v, keep: (id, v) => B(id).send.keep = +v, show: (id, v) => B(id).show = +v, tcity: (id, v) => Object.assign(B(id).tr, { city: v, g: '' }), tmode: (id, v) => Object.assign(B(id).tr, { mode: v, g: '' }), tgood: (id, v) => B(id).tr.g = v, tn: (id, v) => B(id).tr.n = +v };
 const act = e => { const t = e.target.closest?.('[data-a]'); if (!t || t.disabled) return; const [f, ...a] = t.dataset.a.split(':'); A[f]?.(...a); refresh(); };
-addEventListener('pointerdown', e => { if (e.target.type === 'range') drag = 'slider'; else if (e.button === 0) act(e); }); addEventListener('click', e => { if (e.detail === 0) act(e); });
+addEventListener('pointerdown', e => { if (e.target.type === 'range') drag = 'slider'; else if (e.button === 0 && !e.target.closest?.('#menu')) act(e); }); addEventListener('click', e => { if (e.detail === 0 || e.target.closest?.('#menu')) act(e); }); // menus wait for the full click, so a finger can scroll them
 addEventListener('pointerup', () => { if (drag === 'slider') drag = null; });
 for (const ev of ['input', 'change']) addEventListener(ev, e => { const c = e.target.dataset?.c; if (!c) return; const [f, k] = c.split(':'); CH[f](k, e.target.value); if (ev === 'change') { e.target.blur(); refresh(); } });
 function toast(text, kind = 'info', x, y) { const d = document.createElement('div'); d.className = kind; d.textContent = text; if (x != null) d.onpointerdown = () => { V.view.x = x; V.view.z = y; }; $('log').append(d); while ($('log').children.length > 5) $('log').firstChild.remove(); setTimeout(() => d.remove(), 9000); }
 G.setMsg(toast);
-function begin() { $('menu').hidden = true; $('hud').hidden = false; $('log').innerHTML = ''; sel = dlg = cat = null; endShown = G.S.won; paused = false; V.view.yaw = .6; const t = G.S.b[G.S.town]; V.view.x = t ? t.x + 2 : 40; V.view.z = t ? t.y + 2 : 40; V.view.d = 36; setTool(null); }
+function begin() { A.resume(); saved = G.S.time; $('hud').hidden = false; $('log').innerHTML = ''; sel = dlg = cat = null; gOpen = false; gDue = 0; endShown = G.S.won; paused = false; V.view.yaw = .6; const t = G.S.b[G.S.town]; V.view.x = t ? t.x + 2 : 40; V.view.z = t ? t.y + 2 : 40; V.view.d = 36; setTool(null); }
 
 // ---------- world input ----------
 const cv = $('c'), keys = new Set();
@@ -167,7 +206,9 @@ const zoom = k => V.view.d = max(9, min(85, V.view.d * k));
 function pan(x, y, k) { const v = V.view; v.x = max(0, min(N, v.x + (x * cos(v.yaw) + y * sin(v.yaw)) * k)); v.z = max(0, min(N, v.z + (y * cos(v.yaw) - x * sin(v.yaw)) * k)); }
 const HOT = { 1: 'road', 2: 'shack', 3: 'well', 4: 'butcher', 5: 'tunics', 6: 'warehouse', 7: 'granary', 8: 'watch', 9: 'fire', 0: 'delete' };
 addEventListener('keydown', e => {
-  if (!G.S || !$('menu').hidden || e.metaKey || e.ctrlKey || /INPUT|SELECT/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
+  if (gOpen && $('menu').hidden) { if (e.key === 'Escape') { gOpen = false; if (!G.S.town) setTool({ id: 'town' }); refresh(); } return; }
+  if (!$('menu').hidden) { if (e.key === 'Escape') back(); return; }
+  if (!G.S || e.metaKey || e.ctrlKey || /INPUT|SELECT/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
   if (k === 'escape') { if (tool || coh) setTool(null); else if (dlg) dlg = null; else if (sel) sel = null; else if (cat) cat = null; else menu(); } else if (k === 'p') paused = !paused; else if (k === '+' || k === '=') speed = min(8, speed * 2); else if (k === '-') speed = max(1, speed / 2);
   else if (k === 'r' && tool) { rot = (rot + 1) % 4; hover(); return; } else if (e.altKey && e.code === 'KeyF') { e.preventDefault(); cat = cat ? null : 'inf'; } else if (HOT[k] && (HOT[k] === 'delete' || !G.locked(HOT[k]))) setTool({ id: HOT[k] }); else { keys.add(k); return; }
   refresh();
@@ -175,23 +216,27 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
 
 // ---------- loop ----------
-function refresh() { if (!G.S || $('hud').hidden) return; top(); tray(); goals(); info(); dialog(); }
+function refresh() { if (!G.S || $('hud').hidden) return; top(); tray(); goals(); info(); dialog(); guide(); }
 function links() {
   const S = G.S; if (!S || !sel) { V.setRing(0, 0, 0); return null; }
   if (sel.a) { const a = S.a.find(a => a.i === sel.a); if (!a) return null; V.setRing(a.x, a.y, .6, '#ffe2a0'); return { links: [[S.b[a.home], '#6cc24a'], [S.b[a.job], '#d2362a'], [a.to !== a.home && a.to !== a.job && S.b[a.to], '#4a90d2']] }; }
   const b = S.b[sel.b]; if (!b) { V.setRing(0, 0, 0); return null; } const d = DEF[b.type], r = b.type === 'house' ? G.reach(b) : d.r || (d.in ? G.radius() : 0); V.setRing(...G.mid(b), r || b.s * .75, r ? '#8fd06a' : '#ffe2a0'); return null;
 }
-let last = performance.now(), ui = 0, saved = 0;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+function titleView() { Object.assign(V.view, innerWidth > 760 ? { x: 37, z: 47, d: 40, yaw: .5, pitch: .5 } : { x: 44, z: 50, d: 46, yaw: .5, pitch: .6 }); } // the town sits to the right of the panel
+let last = performance.now(), ui = 0, saved = 0, fullTold = 0;
 function loop(now) {
   const dt = min(.1, (now - last) / 1000); last = now; const S = G.S, live = S && $('menu').hidden;
   if (live) {
-    const k = V.view.d * dt * .9, on = (...a) => a.some(x => keys.has(x)); pan((on('d', 'arrowright') - on('a', 'arrowleft')) * k, (on('s', 'arrowdown') - on('w', 'arrowup')) * k, 1); V.view.yaw += (on('q') - on('e')) * dt * 1.6; if (on('r')) zoom(1 - dt * 1.4); if (on('f')) zoom(1 + dt * 1.4);
-    if (!paused) for (let t = dt * speed; t > 1e-4; t -= .1) G.tick(min(.1, t));
+    const k = V.view.d * dt * .9, on = (...a) => !gOpen && a.some(x => keys.has(x)); pan((on('d', 'arrowright') - on('a', 'arrowleft')) * k, (on('s', 'arrowdown') - on('w', 'arrowup')) * k, 1); V.view.yaw += (on('q') - on('e')) * dt * 1.6; if (on('r')) zoom(1 - dt * 1.4); if (on('f')) zoom(1 + dt * 1.4);
+    if (!paused && !gOpen) for (let t = dt * speed; t > 1e-4; t -= .1) G.tick(min(.1, t));
     if ((ui += dt) > .4) { ui = 0; refresh(); }
-    if (S.time - saved > MONTH * 12 || S.time < saved) { saved = S.time; if (S.time > MONTH) store.set('civ-save', JSON.stringify(S)); }
-    if (S.lost) menu('The city is lost. Try again, or load an earlier save.'); else if (S.won && !endShown) { endShown = 1; const d = done(); if (!d.includes(S.mission)) store.set('civ-done', JSON.stringify([...d, S.mission])); menu(`${MISSIONS[S.mission].n} is complete. New missions may be open below.`); }
+    if (S.time - saved > MONTH * 6) { saved = S.time; if (autosave() === 0 && !fullTold) { fullTold = 1; toast('Autosave is off because this browser has no room. Delete an old city from the menu.', 'bad'); } }
+    if (S.lost) menu(S.log[0]?.text || 'The city has fallen.'); else if (S.won && !endShown) { endShown = 1; const d = Start.done(); if (!d.includes(S.mission)) store.set('civ-done', JSON.stringify([...d, S.mission])); const n = Start.nextCity(); menu(n ? `All goals met in ${G.month()} months. ${MISSIONS[n].n} is open.` : `All goals met in ${G.month()} months.`); }
   }
-  V.frame(dt, links()); requestAnimationFrame(loop);
+  if (!playing() && !calm) Town.walk(dt);
+  V.frame(dt, playing() ? links() : null); requestAnimationFrame(loop);
 }
-await V.init(cv); pic = V.thumbs([...new Set(Object.values(DEF).filter(d => d.cat).map(d => d.id))]); G.newGame('capena', 0); menu(); $('menu').hidden = false; requestAnimationFrame(loop);
+await V.init(cv); pic = V.thumbs([...new Set(Object.values(DEF).filter(d => d.cat).map(d => d.id))]); adopt(info4); Town.raise(); titleView(); menu(); requestAnimationFrame(loop);
+addEventListener('resize', () => { if (!playing()) titleView(); }); addEventListener('pagehide', autosave); document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 window.game = { G, V, A, get tool() { return tool; } }; // for debugging in the console

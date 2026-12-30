@@ -81,9 +81,6 @@ float lap = deep - .035 - .025 * sin(time * .9 + vW.x * .7 + vW.y * .5) - rip.x 
     ['normal_fragment_maps', 'normal = normalize(normal + (viewMatrix * vec4(rip.x, 0., rip.y, 0.)).xyz * .38);']]);
 });
 
-// Legs and arms swing with distance covered, so people who stand still stand still.
-export const walker = m => patch(m, 'walker', s => { s.vertexShader = 'attribute vec2 limb;\n' + swap(s.vertexShader, [['begin_vertex', '#ifdef USE_INSTANCING\ntransformed.z += sin(instanceMatrix[3].x * 9. + instanceMatrix[3].z * 7.) * limb.x * (limb.y - position.y) * .8;\n#endif']]); });
-
 export function sky(R) { // soft daylight for reflections and fill
   const g = new THREE.SphereGeometry(10, 24, 16), p = g.attributes.position, c = new Float32Array(p.count * 3), k = new THREE.Color(), stops = ['#8a7a58', '#e6e2d2', '#a9c3d6'].map(x => new THREE.Color(x));
   for (let i = 0; i < p.count; i++) { const h = p.getY(i) / 10; k.copy(stops[1]).lerp(stops[h < 0 ? 0 : 2], Math.min(1, Math.abs(h) * 1.6)).toArray(c, i * 3); } g.setAttribute('color', new THREE.BufferAttribute(c, 3));
