@@ -152,7 +152,7 @@ export function canPlace(id, x, y, h) { // h = house being moved up; returns '' 
   const d = DEF[id], s = sizeOf(id, h), lk = !h && locked(id); if (lk) return lk;
   if (at(x, y) < 0 || at(x + s - 1, y + s - 1) < 0) return msg('Outside the map');
   if (S.money < (h ? 0 : cost(id))) return msg('Not enough denarii');
-  if (d.mat && MISSIONS[S.mission].free && total(d.mat) < 1) return msg('Needs 1 {x|low} from a warehouse', { x: GOODS[d.mat].n });
+  if (d.mat && MISSIONS[S.mission].free && total(d.mat) < 1) return hinted(msg('Needs 1 {x|low} from a warehouse', { x: GOODS[d.mat].n }), waysTo(d.mat));
   const i0 = at(x, y);
   if (id === 'aqueduct') return S.aq[i0] ? msg('Already built') : occ[i0] && !DEF[S.b[occ[i0]].type].walk ? msg('Blocked by a building') : S.t[i0] === 2 ? msg('Cannot cross the sea') : '';
   if (id === 'bridge') return !water(S.t[i0]) ? msg('Bridges go on water') : S.road[i0] ? msg('Already built') : '';
@@ -265,7 +265,7 @@ export function supplier(h, n) { // {b, g} or {why}
     if (d.piped && !b.wet) { why = msg('Building has no piped water'); continue; }
     const k = dist(h, b) - (n === 'ent' ? d.val * 3 : 0); if (k < bd && k < 1e8) { bd = k; best = b; }
   }
-  return best ? { b: best, g } : { why: near ? why || msg('No path') : msg('None in range') };
+  return best ? { b: best, g } : { why: near ? why || msg('No path') : blds().some(b => { const d = DEF[b.type]; return g ? d.out === g || d.store && b.stock[g] >= 1 : (d.need === n || d.need2 === n) && !(d.wonder && b.got < 1e6); }) ? msg('Too far from this home') : msg('Not built yet') };
 }
 function errand(a) {
   const h = S.b[a.home]; if (!h) return false;
@@ -353,7 +353,7 @@ function tickHouse(h, mo) {
     if (!h.crisis) h.crisis = 6;
     else if ((h.crisis -= mo) <= 0) {
       h.crisis = 0; const base = h.l < 8 ? 1 : h.l < 11 ? 8 : h.l < 14 ? 11 : h.l;
-      if (h.l > base) { h.l--; say(msg('A {a|low} fell to {b|low}: no {x|low}.', { a: HOUSES[h.l + 1].n, b: HOUSES[h.l].n, x: NEEDS[lack[0]].n }), 'bad', ...mid(h)); } else if (!h.dil) { h.dil = 1; say(msg('A {a|low} has become dilapidated.', { a: HOUSES[h.l].n }), 'bad', ...mid(h)); }
+      if (h.l > base) { h.l--; say(hinted(msg('A {a|low} fell to {b|low}: no {x|low}', { a: HOUSES[h.l + 1].n, b: HOUSES[h.l].n, x: NEEDS[lack[0]].n }), waysFor(lack[0])), 'bad', ...mid(h)); } else if (!h.dil) { h.dil = 1; say(msg('A {a|low} has become dilapidated.', { a: HOUSES[h.l].n }), 'bad', ...mid(h)); }
     }
     return;
   }
@@ -426,7 +426,7 @@ function monthly() {
   // forts recruit: one weapon, one soldier
   for (const b of blds()) if (b.type === 'fort' && !b.trip) for (const c of b.coh) if (c.n < 25) c.n += floor(takeStore(c.t, min(8, 25 - ceil(c.n))));
   S.stk = [...(S.stk || []), Object.fromEntries(Object.keys(GOODS).map(g => [g, total(g)]).filter(([, n]) => n > 0))].slice(-4);
-  const w = S.warned ||= {}, s = shortages().find(s => !(m - w[s.k] < 12)); if (s) { w[s.k] = m; say(s.text, 'bad', ...(s.b ? mid(S.b[s.b]) : [])); } // one a month, each at most once a year
+  const w = S.warned ||= {}, s = shortages().find(s => !(m - w[s.k] < 12)); if (s) { w[s.k] = m; say(hinted(s.text, s.ways), 'bad', ...(s.b ? mid(S.b[s.b]) : [])); } // one a month, each at most once a year
   senate(m); hazards(m, M); war(m, M);
   if (S.money < 0) { if (S.loans > 0) { S.loans--; led('Senate loan', S.loan); say(msg('The Senate grants a loan of {n} d. {left} left.', { n: S.loan, left: S.loans }), 'bad'); } else { S.lost = 1; say(msg('The treasury is empty and the Senate will lend no more.'), 'bad'); } }
 }
@@ -526,34 +526,56 @@ function tickVenue(b, mo) {
   b.why = ''; b.on = 5; S.freq[d.venue] = (S.freq[d.venue] || 0) + 1; if (d.venue === 'arena') S.seen[key] = month(); if (d.venue === 'race') S.cnt.race++;
 }
 
+// ---------- supply: which buildings provide something, in the order goods pass through them ----------
+const allowed = d => !d.wonder && !MISSIONS[S.mission].no?.includes(d.id) && !(d.on && !S.t.includes(T[d.on]));
+const source = f => Object.values(DEF).filter(d => allowed(d) && f(d)).map(d => d.id);
+const importers = g => [...new Set(Object.values(CITIES).filter(c => c[5].split(' ').includes(g)).map(c => c[3] === 'sea' ? 'dock' : 'market'))].filter(id => allowed(DEF[id])); // for goods that cannot be made here
+export const built = id => id === 'aqueduct' ? S.aq.some(v => v) : id === 'shack' ? blds().some(b => b.type === 'house') : blds().some(b => b.type === id);
+const showGoods = (d, show) => d.venue === 'arena' ? [...new Set((showsFor(d.tier).find(([i]) => i === show) || showsFor(d.tier)[0])[1].slice(0, 2))] : { music: ['music'], play: ['actor'], race: ['team'] }[d.venue] || [];
+export function route(id) { // the building itself, after everything it depends on
+  const d = DEF[id], from = [...Object.keys(d.in || {}), ...showGoods(d)].flatMap(g => waysTo(g)[0] || []);
+  return [...new Set([...from, ...(d.piped || id === 'cistern' ? ['aqueduct', 'cistern'] : []), id])];
+}
+const lacking = w => w.filter(id => !built(id)).length;
+const ways = ids => ids.map(route).sort((a, b) => lacking(a) - lacking(b)); // the way that is closest to complete comes first
+export const waysTo = g => { const m = source(d => d.out === g); return ways(m.length ? m : importers(g)); };
+export const waysFor = n => n === 'piped' ? [route('cistern')] : NEEDS[n].g ? waysTo(NEEDS[n].g) : ways(source(d => d.need === n || d.need2 === n));
+const hinted = (text, w = []) => { const id = w[0]?.find(id => !built(id)), c = id || w[0]?.at(-1); const v = c && { x: text, c: DEF[c].n }; return !c ? text : id ? msg('{x}. You still need: {c}.', v) : c === 'shack' ? msg('{x}. Build more: {c}.', v) : msg('{x}. Supplied by: {c}.', v); };
+export function supplies(b) { // what a building takes in, for its panel: [[good or '', ways]]
+  const d = DEF[b.type], r = [...Object.keys(d.in || {}), ...(d.wonder && b.got < 1e6 ? [] : showGoods(d, b.show))];
+  if (d.wonder && b.got < d.wonder) r.push('stone'); if (b.coh) r.push(...new Set(b.coh.map(c => c.t))); if (d.trade === 'sea' && !b.ship) r.push('ship'); if (d.trade && b.tr?.mode === 'sell' && b.tr.g) r.push(b.tr.g);
+  return [...r.map(g => [g, waysTo(g)]), ...((d.piped || b.type === 'cistern') && !b.wet ? [['', [route('cistern').slice(0, d.piped ? 2 : 1)]]] : [])];
+}
+export function goalWays([k, n, x]) { // buildings that move a goal forward
+  return k === 'good' ? waysTo(x).map(w => [...w, GOODS[x].s === 'g' ? 'granary' : 'warehouse']) : k === 'sold' ? waysTo(x).map(w => [...w, 'market']) : k === 'visit' ? waysFor(x) : k === 'wed' ? waysFor('temple') : k === 'race' ? [route('circus')] : k === 'capture' ? [['fort']] : [];
+}
+
 // ---------- shortages: what is missing or running out, most urgent first ----------
-const allowed = d => !d.wonder && !MISSIONS[S.mission].no?.includes(d.id), source = f => Object.values(DEF).filter(d => allowed(d) && f(d)).map(d => d.id).slice(0, 3);
-const madeBy = g => source(d => d.out === g), servedBy = n => n === 'piped' ? ['cistern'] : NEEDS[n].g ? madeBy(NEEDS[n].g) : source(d => d.need === n || d.need2 === n);
 const gone = (x, n) => n <= 1 ? msg('{x}: gone within a month', { x }) : msg('{x}: gone in about {n} months', { x, n: ceil(n) });
 let short = [], shortAt = '';
-export function shortages() { // [{ k: key, text, why, from: buildings that supply it, b: building to look at }]
+export function shortages() { // [{ k: key, text, why, ways: buildings that supply it, b: building to look at }]
   const key = floor(S.time / 3) + ':' + ver; if (key === shortAt) return short; shortAt = key;
   const r = [], all = blds(), homes = all.filter(b => b.type === 'house' && b.own), add = (k, text, o) => r.push({ k, text, ...o }), stk = S.stk || [];
   const left = f => { const v = stk.map(f); return v.length > 3 && v.every((n, i) => !i || n < v[i - 1]) ? v[3] / ((v[0] - v[3]) / 3) : 1e9; }; // months until empty, when it fell three months running
   const food = left(o => EDIBLE.reduce((n, g) => n + (o[g] || 0), 0));
-  if (S.hungry) add('food', msg('No food in the granaries'), { from: servedBy('meat') }); else if (food <= 6) add('food', gone(msg('Food'), food), { from: servedBy('meat') });
+  if (S.hungry) add('food', msg('No food in the granaries'), { ways: ways(source(d => EDIBLE.includes(d.out))) }); else if (food <= 6) add('food', gone(msg('Food'), food), { ways: ways(source(d => EDIBLE.includes(d.out))) });
   const net = Object.entries(S.last).reduce((n, [k, v]) => n + (/Construction|Research|Trade routes|Senate loan/.test(k) ? 0 : v), 0); // running costs only
   if (net < 0 && S.money < -net * 6) add('money', gone(msg('Treasury'), max(0, S.money) / -net), { why: msg('Running costs are higher than income') });
   // homes that miss something they need to stay as they are, and cannot get it
   const lack = {}; for (const h of homes) for (const n of h.l === 1 ? wants(h) : HOUSES.slice(1, h.l).flatMap(o => o.needs)) if ((h.m[n] || 0) < 25) { const { why } = supplier(h, n); if (why) (lack[n] ||= { n: 0, b: h.id, why }).n++; }
-  for (const [n, o] of Object.entries(lack).sort((a, b) => b[1].n - a[1].n)) { const x = NEEDS[n].n; add('home:' + (NEEDS[n].g || n), o.n > 1 ? msg('{n} homes lack {x|low}', { n: o.n, x }) : msg('1 home lacks {x|low}', { x }), { b: o.b, why: o.why, from: servedBy(n) }); }
+  for (const [n, o] of Object.entries(lack).sort((a, b) => b[1].n - a[1].n)) { const x = NEEDS[n].n; add('home:' + (NEEDS[n].g || n), o.n > 1 ? msg('{n} homes lack {x|low}', { n: o.n, x }) : msg('1 home lacks {x|low}', { x }), { b: o.b, why: o.why, ways: waysFor(n) }); }
   // workshops that have waited two months for a material
   const idle = {}; for (const b of all) if (b.lack && !b.off && !(b.got >= 1e6) && S.time - b.lack.t > MONTH * 2 && staffed(b)) (idle[b.lack.g] ||= []).push(b);
-  for (const [g, l] of Object.entries(idle)) { const x = GOODS[g].n; add('work:' + g, l.length > 1 ? msg('{n} workplaces lack {x|low}', { n: l.length, x }) : msg('{b}: lacks {x|low}', { b: DEF[l[0].type].n, x }), { b: l[0].id, from: madeBy(g) }); }
+  for (const [g, l] of Object.entries(idle)) { const x = GOODS[g].n; add('work:' + g, l.length > 1 ? msg('{n} workplaces lack {x|low}', { n: l.length, x }) : msg('{b}: lacks {x|low}', { b: DEF[l[0].type].n, x }), { b: l[0].id, ways: waysTo(g) }); }
   // people
   const cit = S.a.filter(a => a.k === 'cit'), job = cit.filter(a => a.job), out = job.filter(a => !a.home).length, bare = job.length === cit.length ? all.filter(b => DEF[b.type].w && !b.off && !staffed(b) && !blocked(b)) : [], cut = all.filter(b => DEF[b.type].w && !b.off && !(b.got >= 1e6) && blocked(b));
   if (cut.length) add('path', cut.length > 1 ? msg('{n} workplaces cannot be reached', { n: cut.length }) : msg('{b}: cannot be reached', { b: DEF[cut[0].type].n }), { b: cut[0].id, why: msg('Leave a free tile beside it that people can walk to') });
   if (bare.length) add('staff', bare.length > 1 ? msg('{n} workplaces have no staff', { n: bare.length }) : msg('{b}: no staff', { b: DEF[bare[0].type].n }), { b: bare[0].id, why: msg('Wait for settlers, give it priority, or close a workplace you can spare') });
-  if (month() >= 6 && out * 2 > job.length) add('house', msg('{n} workers have no home', { n: out * 100 }), { from: ['shack'] });
-  for (const t of ['sword', 'javelin']) { const f = all.find(b => b.type === 'fort' && !b.trip && b.coh.some(c => c.t === t && c.n < 25)); if (f && total(t) < 1) add('arms:' + t, msg('Fort: waiting for {x|low}', { x: GOODS[t].n }), { b: f.id, from: madeBy(t) }); }
+  if (month() >= 6 && out * 2 > job.length) add('house', msg('{n} workers have no home', { n: out * 100 }), { ways: [['shack']] });
+  for (const t of ['sword', 'javelin']) { const f = all.find(b => b.type === 'fort' && !b.trip && b.coh.some(c => c.t === t && c.n < 25)); if (f && total(t) < 1) add('arms:' + t, msg('Fort: waiting for {x|low}', { x: GOODS[t].n }), { b: f.id, ways: waysTo(t) }); }
   // stored goods that homes or workshops use and that keep falling
   const used = new Set([...homes.flatMap(h => wants(h).map(n => NEEDS[n].g)), ...all.flatMap(b => Object.keys(DEF[b.type].in || {}))]);
-  for (const g of used) if (g && total(g) > 0 && !lack[g] && !idle[g]) { const n = left(o => o[g] || 0); if (n <= 4) add('low:' + g, gone(GOODS[g].n, n), { from: madeBy(g) }); }
+  for (const g of used) if (g && total(g) > 0 && !lack[g] && !idle[g]) { const n = left(o => o[g] || 0); if (n <= 4) add('low:' + g, gone(GOODS[g].n, n), { ways: waysTo(g) }); }
   return short = r;
 }
 
