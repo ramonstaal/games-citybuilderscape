@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // file: the buildings it stands in for, each [id + house level, width on the map in tiles, height scale]
-const BUILT = {
+export const BUILT = {
   shack: [['house1', 1.5, .9], ['shack0', 1.6, .9]], hut: [['house2', 1.55, 1], ['house3', 1.7, 1.05], ['house4', 1.85, 1.1]], house: [['house5', 1.6, .85], ['house6', 1.75, .92], ['house7', 1.9, 1]],
   insula: [['house8', 2.45, .7], ['house9', 2.62, .78], ['house10', 2.8, .85], ['insula0', 2.45, .7]], domus: [['house11', 3.4, 1.05], ['house12', 3.62, 1.15], ['house13', 3.85, 1.25]], villa: [['house14', 4.8, 1]], palace: [['house15', 5.8, 1]],
   temple: [['jupiter0', 4.75, 1], ['mars0', 4.75, 1], ['venus0', 4.75, 1]], shrine: [['mercury0', 2.7, .78], ['diana0', 2.7, .78], ['mithras0', 2.7, .78]], bathhouse: [['bath0', 3.85, 1.1], ['spa0', 3.85, 1.25]], town: [['town0', 4.85, 1]],

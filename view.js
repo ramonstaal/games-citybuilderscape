@@ -322,6 +322,7 @@ export function snap() { // a small picture of the city for its save
 // ---------- interaction helpers ----------
 const ray = new THREE.Raycaster(), ground = new THREE.Plane(Y, 0);
 const aim = (px, py) => ray.setFromCamera({ x: px / innerWidth * 2 - 1, y: 1 - py / innerHeight * 2 }, cam);
+export function project(x, y, z) { V.set(x, y, z).project(cam); return V.z < 1 && [(V.x + 1) / 2 * innerWidth, (1 - V.y) / 2 * innerHeight]; } // map to screen
 export function tileAt(px, py) { aim(px, py); const p = ray.ray.intersectPlane(ground, new THREE.Vector3()); return p && [p.x, p.z]; }
 export function buildingAt(px, py) { aim(px, py); const h = ray.intersectObjects(bg.children, false)[0]; return h && G.S.b[h.object.bid]; }
 export function setGhost(o) { ghost.visible = !!o; if (!o) return; ghost.geometry = geo(o.id, o.l); ghost.position.set(o.x + (o.s - 1) / 2, o.up ? 1.75 : .03, o.y + (o.s - 1) / 2); ghost.rotation.y = -o.rot * PI / 2; ghost.material.color.set(o.ok ? '#a8f08a' : '#ff6a55'); }

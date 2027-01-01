@@ -6,6 +6,8 @@ To add one: save it as `assets/built/<file>.glb`, add a line to `BUILT` in `mode
 
 The number after each id is the plot size in tiles.
 
+To see every asset on one map, run `npm start` and open http://localhost:5173/test.html. Orange dots mark what still uses simple shapes.
+
 ## Make first
 About 10 shared models cover these 23 buildings. File names are suggestions.
 
