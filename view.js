@@ -6,6 +6,7 @@ import * as G from './sim.js';
 import * as K from './skin.js';
 import * as Folk from './folk.js';
 import * as Models from './models.js';
+import * as Tree from './tree.js';
 
 const C = { plaster: '#e6d3b1', ochre: '#d3a55c', red: '#a8452f', tile: '#b85c3c', tile2: '#9d4a31', thatch: '#b89a5c', wood: '#7a573a', dark: '#46342a', stone: '#bdb4a2', marble: '#efe9dc', gold: '#d8a73a', green: '#5f7f3a', deep: '#3f5f34', water: '#4a98a0', soil: '#8a6a43', sand: '#d8c08c' };
 const { PI, sin, cos, max, min, hypot, floor, round } = Math;
@@ -44,8 +45,8 @@ class Kit {
     return this.add(g, x, y, z, c, 0, 1);
   }
   tree(x, z, h = 1, c = C.green) {
-    this.add(new THREE.CylinderGeometry(.03 * h, .06 * h, .55 * h, 6), x, .27 * h, z, C.wood);
-    for (const [a, y, d, r] of [[0, .82, .02, .27], [.6, .66, .2, .22], [2.7, .7, .2, .21], [4.7, .62, .19, .2]]) this.leaf(r * h, x + sin(a) * d * h, y * h, z + cos(a) * d * h, c); return this;
+    for (const [part, tint, leafy] of [[Tree.wood, C.wood], [Tree.leaf, c, 1]]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Tree.v.map(n => n * .00118 * h), 3)); g.setIndex(part); g.computeVertexNormals(); this.add(g, x, 0, z, tint, 0, leafy); }
+    return this;
   }
   cypress(x, z, h = 1.2) {
     const g = new THREE.CylinderGeometry(.015 * h, .1 * h, h, 9, 7), p = g.attributes.position;

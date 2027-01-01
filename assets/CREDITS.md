@@ -17,3 +17,5 @@ All textures are from [Poly Haven](https://polyhaven.com), licensed [CC0](https:
 # Model credits
 
 The people in `folk/` and the buildings in `built/` were generated with [Meshy](https://www.meshy.ai) from concept images made for this game.
+
+The broadleaf tree in `tree.js` is a [Meshy](https://www.meshy.ai) model, simplified for this game.
